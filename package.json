@@ -1,0 +1,19 @@
+{
+  "name": "my-asistente",
+  "version": "1.0.0",
+  "description": "Assistente pessoal para Android com carinha animada, voz, câmera, memória pessoal e lembretes automáticos",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "android": "node index.js --tunnel",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.7.0",
+    "dotenv": "^16.6.1",
+    "msedge-tts": "^2.1.1",
+    "qrcode-terminal": "^0.12.0",
+    "web-push": "^4.0.0"
+  }
+}

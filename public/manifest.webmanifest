@@ -1,0 +1,19 @@
+{
+  "name": "Aura — Assistente Pessoal",
+  "short_name": "Aura",
+  "description": "Seu assistente pessoal com voz, memória, câmera e lembretes automáticos para Android.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#060913",
+  "theme_color": "#060913",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

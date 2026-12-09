@@ -1,0 +1,351 @@
+package com.moises.myasistente
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.app.SearchManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.AlarmClock
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.text.Normalizer
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+    private lateinit var btnWake: Button
+    private var comandoPendente: String? = null
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun abrirApp(nomeApp: String): Boolean {
+            val alvoNorm = normalizar(nomeApp)
+            if (alvoNorm.isBlank()) return false
+
+            if (alvoNorm.contains("config")) {
+                startActivity(Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                return true
+            }
+
+            val aliases = mapOf(
+                "zap" to "whatsapp",
+                "whats" to "whatsapp",
+                "agenda" to "calendar",
+                "calendario" to "calendar",
+                "email" to "gmail",
+                "mapa" to "maps",
+                "musica" to "spotify",
+                "relogio" to "clock"
+            )
+            val busca = aliases[alvoNorm] ?: alvoNorm
+
+            val pm = packageManager
+            val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            var melhorPkg: String? = null
+
+            for (app in apps) {
+                val launch = pm.getLaunchIntentForPackage(app.packageName) ?: continue
+                val label = normalizar(pm.getApplicationLabel(app).toString())
+                val pkgNorm = normalizar(app.packageName)
+                if (label == busca || label.contains(busca) || pkgNorm.contains(busca)) {
+                    melhorPkg = launch.`package` ?: app.packageName
+                    if (label == busca) break
+                }
+            }
+
+            return if (melhorPkg != null) {
+                val intent = pm.getLaunchIntentForPackage(melhorPkg)
+                if (intent != null) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    true
+                } else false
+            } else false
+        }
+
+        @JavascriptInterface
+        fun abrirWhatsApp(alvo: String, mensagem: String): Boolean {
+            val digits = alvo.replace(Regex("\\D"), "")
+            val url = if (digits.length >= 8) {
+                "https://api.whatsapp.com/send?phone=$digits&text=${Uri.encode(mensagem)}"
+            } else {
+                "https://api.whatsapp.com/send?text=${Uri.encode(mensagem.ifBlank { alvo })}"
+            }
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            return true
+        }
+
+        @JavascriptInterface
+        fun ligar(numero: String): Boolean {
+            val limpo = numero.replace(Regex("[^\\d+]"), "")
+            if (limpo.isBlank()) return false
+            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$limpo")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            return true
+        }
+
+        @JavascriptInterface
+        fun pesquisarGoogle(query: String): Boolean {
+            val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                putExtra(SearchManager.QUERY, query)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun definirAlarme(hora: Int, minuto: Int, titulo: String): Boolean {
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hora)
+                putExtra(AlarmClock.EXTRA_MINUTES, minuto)
+                putExtra(AlarmClock.EXTRA_MESSAGE, titulo.ifBlank { "Aura" })
+                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun obterStatus(): String {
+            return JSONObject().apply {
+                put("nativo", true)
+                put("wakeWordAtivo", ConfigHelper.isWakeWordAtivo(this@MainActivity))
+            }.toString()
+        }
+
+        private fun normalizar(s: String): String {
+            return Normalizer.normalize(s, Normalizer.Form.NFD)
+                .replace(Regex("[\\u0300-\\u036f]"), "")
+                .lowercase()
+                .trim()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF060913.toInt())
+        }
+
+        val barra = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(12, 10, 12, 6)
+            setBackgroundColor(0xFF0B1121.toInt())
+        }
+
+        val btnServer = Button(this).apply {
+            text = "🌐 Servidor"
+            textSize = 12f
+            setOnClickListener { abrirConfiguracaoServidor() }
+        }
+
+        btnWake = Button(this).apply {
+            textSize = 12f
+            setOnClickListener { alternarWakeWord24h() }
+        }
+        atualizarTextoBotaoWake()
+
+        val btnPermissoes = Button(this).apply {
+            text = "🔔 Permissões"
+            textSize = 12f
+            setOnClickListener { abrirMenuPermissoes() }
+        }
+
+        barra.addView(btnServer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnWake, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
+        barra.addView(btnPermissoes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            addJavascriptInterface(AndroidBridge(), "AuraNativa")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    comandoPendente?.let { cmd ->
+                        comandoPendente = null
+                        entregarComandoAoWebView(cmd)
+                    }
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    runOnUiThread { request.grant(request.resources) }
+                }
+            }
+        }
+
+        root.addView(barra, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        root.addView(webView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+
+        setContentView(root)
+
+        pedirPermissoesBasicas()
+        iniciarServicoSegundoPlano()
+        verificarIntentComando(intent)
+        webView.loadUrl(ConfigHelper.obterUrlWebView(this))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        verificarIntentComando(intent)
+    }
+
+    private fun verificarIntentComando(intent: Intent?) {
+        if (intent?.hasExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ) == true) {
+            val cmd = intent.getStringExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ) ?: ""
+            intent.removeExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ)
+            entregarComandoAoWebView(cmd)
+        }
+    }
+
+    private fun entregarComandoAoWebView(cmd: String) {
+        if (!::webView.isInitialized) {
+            comandoPendente = cmd
+            return
+        }
+        val escaped = JSONObject.quote(cmd)
+        webView.post {
+            webView.evaluateJavascript("window.auraReceberComandoVoz && window.auraReceberComandoVoz($escaped);", null)
+        }
+    }
+
+    private fun atualizarTextoBotaoWake() {
+        val ativo = ConfigHelper.isWakeWordAtivo(this)
+        btnWake.text = if (ativo) "🎙️ Escuta 24h: ON" else "🎙️ Escuta 24h: OFF"
+    }
+
+    private fun alternarWakeWord24h() {
+        val novoEstado = !ConfigHelper.isWakeWordAtivo(this)
+        ConfigHelper.salvarWakeWordAtivo(this, novoEstado)
+        atualizarTextoBotaoWake()
+        val intent = Intent(this, AuraBackgroundService::class.java).apply {
+            action = AuraBackgroundService.ACTION_TOGGLE_WAKE
+        }
+        ContextCompat.startForegroundService(this, intent)
+        Toast.makeText(
+            this,
+            if (novoEstado) "Escuta 'Oi Aura' em segundo plano ativada!" else "Escuta em segundo plano desligada.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun pedirPermissoesBasicas() {
+        val perms = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.READ_SMS
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val faltando = perms.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (faltando.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, faltando.toTypedArray(), 201)
+        }
+    }
+
+    private fun iniciarServicoSegundoPlano() {
+        val intent = Intent(this, AuraBackgroundService::class.java)
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun abrirConfiguracaoServidor() {
+        val input = EditText(this).apply {
+            setText(ConfigHelper.obterUrlWebView(this@MainActivity))
+            hint = "https://...onrender.com/?token=... ou https://...trycloudflare.com/?token=..."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Endereço do servidor Aura")
+            .setView(input)
+            .setPositiveButton("Salvar") { _, _ ->
+                ConfigHelper.salvarUrlCompleta(this, input.text.toString())
+                webView.loadUrl(ConfigHelper.obterUrlWebView(this))
+                iniciarServicoSegundoPlano()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun abrirMenuPermissoes() {
+        val opcoes = arrayOf(
+            "1. Ler notificações (WhatsApp / Bancos / Gmail)",
+            "2. Permitir alarmes exatos",
+            "3. Ignorar otimização de bateria (rodar 24h)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Permissões em segundo plano")
+            .setItems(opcoes) { _, which ->
+                when (which) {
+                    0 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    1 -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                            data = Uri.parse("package:$packageName")
+                        })
+                    } else {
+                        Toast.makeText(this, "Já liberado nesta versão do Android.", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        val pm = getSystemService(POWER_SERVICE) as PowerManager
+                        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:$packageName")
+                            })
+                        } else {
+                            Toast.makeText(this, "Bateria já configurada sem restrições!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
+}

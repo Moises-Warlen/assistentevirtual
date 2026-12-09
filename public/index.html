@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#060913" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Aura — Assistente Pessoal</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>html, body { background: #060913; color: #f1f5f9; margin: 0; }</style>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell" data-estado="idle" data-expressao="neutro">
+    <!-- Barra Superior -->
+    <header class="topbar">
+      <div class="brand-area">
+        <span id="statusDot" class="status-dot"></span>
+        <div>
+          <h1 id="assistantName" class="assistant-name">Aura</h1>
+          <p id="statusLabel" class="status-label">Pronta pra conversar</p>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="btnMudo" class="icon-btn" title="Ativar/silenciar voz" aria-label="Ativar ou silenciar voz">
+          <span id="mudoIcon">🔊</span>
+        </button>
+        <button id="btnBriefing" class="icon-pill" title="Resumo do dia" aria-label="Resumo do dia">
+          <span>☀️</span>
+          <span class="pill-text">Resumo</span>
+        </button>
+        <button id="btnDrawer" class="icon-btn" title="Lembretes e Memória" aria-label="Abrir painel">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h10"/>
+          </svg>
+          <span id="badgeLembretes" class="badge hidden">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Aviso de contexto não-seguro (HTTP na rede local) -->
+    <div id="bannerHttps" class="banner-aviso hidden">
+      <span>⚠️ Para usar microfone/câmera no Android pela rede, abra via HTTPS (ou libere no chrome://flags).</span>
+      <button id="btnFecharBanner" aria-label="Fechar">✕</button>
+    </div>
+
+    <!-- Card de Alarme / Lembrete Ativo -->
+    <div id="alarmCard" class="alarm-card hidden" role="alert">
+      <div class="alarm-info">
+        <span class="alarm-bell">⏰</span>
+        <div>
+          <div id="alarmTitle" class="alarm-title">Lembrete</div>
+          <div id="alarmSub" class="alarm-sub">Agora</div>
+        </div>
+      </div>
+      <div class="alarm-actions">
+        <button id="btnAlarmDone" class="alarm-btn ok" type="button">✓ Já fiz</button>
+        <button id="btnAlarmSnooze" class="alarm-btn snooze" type="button">+5 min</button>
+        <button id="btnAlarmDismiss" class="alarm-btn close" type="button">Fechar</button>
+      </div>
+    </div>
+
+    <!-- Prévia da Câmera ao Vivo (quando ativada) -->
+    <div id="cameraCard" class="camera-card hidden">
+      <video id="cameraVideo" autoplay playsinline muted></video>
+      <canvas id="cameraCanvas" class="hidden"></canvas>
+      <div class="camera-controls">
+        <button id="btnTrocarCamera" class="cam-mini-btn" title="Trocar câmera">🔄</button>
+        <button id="btnCapturarAgora" class="cam-mini-btn cam-capture" title="Olhar agora">👁️ Olhar</button>
+        <button id="btnFecharCamera" class="cam-mini-btn" title="Desligar câmera">✕</button>
+      </div>
+    </div>
+
+    <!-- Palco Central: A CARINHA ANIMADA EXPRESSIVA -->
+    <main class="stage">
+      <div id="faceContainer" class="face-wrapper" role="button" tabindex="0" aria-label="Tocar para conversar com o assistente">
+        <div class="aura-ring aura-outer"></div>
+        <div class="aura-ring aura-inner"></div>
+
+        <!-- Partículas / Indicadores de emoção flutuantes -->
+        <span class="fx-particle fx-sparkle-1" aria-hidden="true">✨</span>
+        <span class="fx-particle fx-sparkle-2" aria-hidden="true">✨</span>
+        <span class="fx-particle fx-heart" aria-hidden="true">💕</span>
+        <span class="fx-particle fx-zzz" aria-hidden="true">💤</span>
+        <span class="fx-particle fx-think" aria-hidden="true">💭</span>
+        <span class="fx-particle fx-alert" aria-hidden="true">!</span>
+
+        <svg id="faceSvg" class="face-svg" viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="faceGlow" cx="50%" cy="42%" r="58%">
+              <stop offset="0%" stop-color="var(--face-primary)" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="#060913" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="visorBg" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#111c36"/>
+              <stop offset="100%" stop-color="#070c18"/>
+            </linearGradient>
+            <linearGradient id="eyeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#7dd3fc"/>
+              <stop offset="100%" stop-color="var(--face-primary)"/>
+            </linearGradient>
+            <filter id="neonGlow" x="-35%" y="-35%" width="170%" height="170%">
+              <feGaussianBlur stdDeviation="4" result="blur"/>
+              <feMerge>
+                <feMergeNode in="blur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+            <clipPath id="eyeSocketLeft">
+              <rect x="-26" y="-34" width="52" height="68" rx="26" />
+            </clipPath>
+            <clipPath id="eyeSocketRight">
+              <rect x="-26" y="-34" width="52" height="68" rx="26" />
+            </clipPath>
+          </defs>
+
+          <!-- Halo e Visor Robô-Fofo -->
+          <circle cx="160" cy="160" r="144" fill="url(#faceGlow)" />
+          <rect x="30" y="42" width="260" height="236" rx="92" fill="url(#visorBg)" stroke="var(--face-primary)" stroke-opacity="0.45" stroke-width="3" />
+          <rect x="42" y="54" width="236" height="212" rx="82" fill="none" stroke="var(--face-secondary)" stroke-opacity="0.16" stroke-width="1.5" />
+
+          <!-- Reflexo sutil de vidro no topo do visor -->
+          <path d="M 86 64 Q 160 52 234 64" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="4" stroke-linecap="round" />
+
+          <!-- Bochechas rosadas -->
+          <ellipse id="cheekLeft" class="cheek" cx="72" cy="184" rx="20" ry="11" />
+          <ellipse id="cheekRight" class="cheek" cx="248" cy="184" rx="20" ry="11" />
+
+          <!-- Sobrancelhas articuladas -->
+          <path id="browLeft" class="brow" d="M 82 96 Q 108 86 134 96" />
+          <path id="browRight" class="brow" d="M 186 96 Q 212 86 238 96" />
+
+          <!-- Grupo dos Olhos (segue o olhar) -->
+          <g id="eyesGroup" filter="url(#neonGlow)">
+            <!-- Olho Esquerdo -->
+            <g id="eyeLeftGroup" class="eye-group" transform="translate(108, 144)">
+              <g class="eye-open-parts" clip-path="url(#eyeSocketLeft)">
+                <rect class="eye-sclera" x="-26" y="-34" width="52" height="68" rx="26" />
+                <g id="pupilLeft" class="eye-pupil-wrap">
+                  <rect class="eye-shape" x="-20" y="-26" width="40" height="52" rx="20" />
+                  <circle class="eye-core" cx="0" cy="2" r="9" />
+                  <circle class="eye-glint" cx="-8" cy="-12" r="6" />
+                  <circle class="eye-glint-sm" cx="8" cy="11" r="2.8" />
+                </g>
+                <!-- Pálpebra superior (para piscar / sono / focado) -->
+                <rect class="eyelid-top" x="-28" y="-38" width="56" height="42" />
+              </g>
+              <!-- Olho feliz/carinhoso (^ ^) -->
+              <path class="eye-happy-arc" d="M -23 6 Q 0 -22 23 6" />
+              <!-- Olho dormindo (u u) -->
+              <path class="eye-sleep-arc" d="M -22 2 Q 0 18 22 2" />
+            </g>
+
+            <!-- Olho Direito -->
+            <g id="eyeRightGroup" class="eye-group" transform="translate(212, 144)">
+              <g class="eye-open-parts" clip-path="url(#eyeSocketRight)">
+                <rect class="eye-sclera" x="-26" y="-34" width="52" height="68" rx="26" />
+                <g id="pupilRight" class="eye-pupil-wrap">
+                  <rect class="eye-shape" x="-20" y="-26" width="40" height="52" rx="20" />
+                  <circle class="eye-core" cx="0" cy="2" r="9" />
+                  <circle class="eye-glint" cx="-8" cy="-12" r="6" />
+                  <circle class="eye-glint-sm" cx="8" cy="11" r="2.8" />
+                </g>
+                <rect class="eyelid-top" x="-28" y="-38" width="56" height="42" />
+              </g>
+              <path class="eye-happy-arc" d="M -23 6 Q 0 -22 23 6" />
+              <path class="eye-sleep-arc" d="M -22 2 Q 0 18 22 2" />
+            </g>
+          </g>
+
+          <!-- Boca Expressiva + Lip-Sync ao falar -->
+          <g id="mouthGroup" filter="url(#neonGlow)">
+            <path id="mouthOpenFill" class="mouth-open-fill" d="M 132 206 Q 160 236 188 206 Q 160 212 132 206 Z" />
+            <path id="mouthPath" class="mouth-path" d="M 134 210 Q 160 227 186 210" />
+            <g id="voiceBars" class="voice-bars">
+              <rect class="vbar" x="122" y="206" width="6" height="14" rx="3" />
+              <rect class="vbar" x="136" y="198" width="6" height="30" rx="3" />
+              <rect class="vbar" x="150" y="192" width="6" height="42" rx="3" />
+              <rect class="vbar" x="164" y="192" width="6" height="42" rx="3" />
+              <rect class="vbar" x="178" y="198" width="6" height="30" rx="3" />
+              <rect class="vbar" x="192" y="206" width="6" height="14" rx="3" />
+            </g>
+          </g>
+        </svg>
+
+        <div id="tapHint" class="tap-hint">Toque na carinha para falar</div>
+      </div>
+
+      <div id="actionToasts" class="action-toasts"></div>
+
+      <section class="caption-card" aria-live="polite">
+        <p id="userTranscript" class="user-transcript hidden"></p>
+        <p id="assistantSpeech" class="assistant-speech">
+          Oi! Pode falar comigo, pedir lembretes ou ligar a câmera pra eu ver o que você precisa.
+        </p>
+      </section>
+    </main>
+
+    <!-- Barra de texto opcional -->
+    <form id="textForm" class="text-bar hidden">
+      <input id="textInput" type="text" placeholder="Digite algo ou peça um lembrete..." autocomplete="off" />
+      <button type="submit" class="send-btn" aria-label="Enviar">➤</button>
+    </form>
+
+    <!-- Dock inferior -->
+    <footer class="dock">
+      <button id="btnCamera" class="dock-btn" aria-label="Ligar câmera">
+        <span class="dock-icon">📷</span>
+        <span class="dock-label">Ver</span>
+      </button>
+
+      <button id="btnHandsFree" class="dock-btn" aria-label="Conversa contínua mãos-livres">
+        <span class="dock-icon">🔁</span>
+        <span class="dock-label">Conversa</span>
+      </button>
+
+      <button id="btnTalk" class="dock-main-btn" aria-label="Falar agora">
+        <span id="talkIcon">🎙️</span>
+      </button>
+
+      <button id="btnAmbient" class="dock-btn" aria-label="Escuta ambiente silenciosa">
+        <span class="dock-icon">👂</span>
+        <span class="dock-label">Ouvir Tudo</span>
+      </button>
+
+      <button id="btnKeyboard" class="dock-btn" aria-label="Digitar">
+        <span class="dock-icon">⌨️</span>
+        <span class="dock-label">Texto</span>
+      </button>
+    </footer>
+
+    <!-- Drawer deslizável -->
+    <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+    <aside id="drawer" class="drawer hidden" aria-label="Painel do Assistente">
+      <div class="drawer-header">
+        <div class="drawer-handle"></div>
+        <div class="drawer-title-row">
+          <h2>Central do Assistente</h2>
+          <button id="btnCloseDrawer" class="icon-btn" aria-label="Fechar painel">✕</button>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="lembretes">⏰ Lembretes</button>
+          <button class="tab" data-tab="memorias">🧠 Memória</button>
+          <button class="tab" data-tab="diario">💬 Diário</button>
+          <button class="tab" data-tab="ajustes">⚙️ Ajustes</button>
+        </nav>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Aba Lembretes -->
+        <div id="tab-lembretes" class="tab-panel active">
+          <form id="formNovoLembrete" class="quick-form">
+            <input id="inputLembreteTitulo" type="text" placeholder="Novo lembrete (ex: pagar internet)" required />
+            <div class="quick-form-row">
+              <input id="inputLembreteData" type="datetime-local" />
+              <select id="inputLembreteRec">
+                <option value="nenhuma">Uma vez</option>
+                <option value="diario">Todo dia</option>
+                <option value="semanal">Semanal</option>
+                <option value="mensal">Mensal</option>
+              </select>
+              <button type="submit" class="primary-sm-btn">Salvar</button>
+            </div>
+          </form>
+          <div id="listaLembretes" class="card-list"></div>
+        </div>
+
+        <!-- Aba Memórias -->
+        <div id="tab-memorias" class="tab-panel">
+          <form id="formNovaMemoria" class="quick-form">
+            <input id="inputMemoriaFato" type="text" placeholder="Guardar algo na memória (ex: chave reserva na gaveta)" required />
+            <div class="quick-form-row">
+              <select id="inputMemoriaCat">
+                <option value="geral">Geral</option>
+                <option value="lugar_objeto">Onde guardei</option>
+                <option value="rotina">Rotina</option>
+                <option value="pessoa">Pessoa</option>
+                <option value="trabalho">Trabalho</option>
+                <option value="saude">Saúde</option>
+                <option value="financas">Finanças</option>
+                <option value="preferencia">Preferência</option>
+              </select>
+              <button type="submit" class="primary-sm-btn">Memorizar</button>
+            </div>
+          </form>
+          <div id="listaMemorias" class="card-list"></div>
+        </div>
+
+        <!-- Aba Diário / Histórico -->
+        <div id="tab-diario" class="tab-panel">
+          <div class="section-row">
+            <h3>WhatsApp (Bot Meu Agente — Leitura)</h3>
+          </div>
+          <div id="listaWhatsappBot" class="card-list"></div>
+          <div class="section-row" style="margin-top: 16px;">
+            <h3>SMS & Notificações do Celular</h3>
+          </div>
+          <div id="listaMensagensCelular" class="card-list"></div>
+          <div class="section-row" style="margin-top: 16px;">
+            <h3>Capturas do Ambiente</h3>
+          </div>
+          <div id="listaDiario" class="card-list"></div>
+          <div class="section-row" style="margin-top: 16px;">
+            <h3>Conversa Recente</h3>
+            <button id="btnLimparConversa" class="danger-link">Limpar</button>
+          </div>
+          <div id="listaConversas" class="card-list"></div>
+        </div>
+
+        <!-- Aba Ajustes & Android -->
+        <div id="tab-ajustes" class="tab-panel">
+          <div class="setting-card">
+            <label for="cfgNome">Nome do Assistente</label>
+            <div class="quick-form-row">
+              <input id="cfgNome" type="text" placeholder="Aura" />
+              <button id="btnSalvarNome" class="primary-sm-btn" type="button">Salvar</button>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <label for="cfgVozNatural">Voz Natural (Neural PT-BR)</label>
+            <select id="cfgVozNatural">
+              <option value="pt-BR-FranciscaNeural">Francisca (Feminina Natural — Recomendada)</option>
+              <option value="pt-BR-ThalitaMultilingualNeural">Thalita (Feminina Suave)</option>
+              <option value="pt-BR-AntonioNeural">Antonio (Masculina Natural)</option>
+              <option value="navegador">Voz padrão do celular (offline)</option>
+            </select>
+
+            <div id="grupoVozCelular" class="hidden" style="margin-top:10px;">
+              <label for="cfgVoz">Voz offline do Android</label>
+              <select id="cfgVoz"></select>
+            </div>
+
+            <label for="cfgVelocidade" style="margin-top:10px;">Velocidade da fala: <span id="lblVelocidade">1.05x</span></label>
+            <input id="cfgVelocidade" type="range" min="0.75" max="1.4" step="0.05" value="1.05" />
+            <button id="btnTestarVoz" class="secondary-btn" type="button" style="margin-top:10px;">🔊 Testar voz natural agora</button>
+          </div>
+
+          <div class="setting-card">
+            <div class="toggle-row">
+              <div>
+                <strong>Manter tela ligada (Wake Lock)</strong>
+                <p class="muted">Ideal pra deixar o celular na mesa com a carinha ativa.</p>
+              </div>
+              <input id="cfgWakeLock" type="checkbox" />
+            </div>
+            <div class="toggle-row" style="margin-top:12px;">
+              <div>
+                <strong>Alertas em segundo plano (Web Push)</strong>
+                <p id="statusPush" class="muted">Acorda o celular mesmo com a tela apagada.</p>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button id="btnPermNotif" class="secondary-btn" type="button">Ativar</button>
+                <button id="btnTestarPush" class="secondary-btn" type="button">Testar</button>
+              </div>
+            </div>
+            <div class="toggle-row" style="margin-top:12px;">
+              <div>
+                <strong>Contatos e WhatsApp (somente leitura)</strong>
+                <p id="statusWhatsApp" class="muted">Verificando...</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <strong>🔵 Conta Google (Agenda, Gmail e Drive)</strong>
+            <p id="statusGoogle" class="muted" style="margin-top:4px;">Verificando...</p>
+            <div class="quick-form-row" style="margin-top:10px;">
+              <button id="btnConectarGoogle" class="primary-sm-btn" type="button">Conectar Conta Google</button>
+              <button id="btnDesconectarGoogle" class="secondary-btn hidden" type="button">Desconectar</button>
+            </div>
+          </div>
+
+          <div class="setting-card">
+            <strong>📲 Receber WhatsApp e SMS do Android automaticamente</strong>
+            <p class="muted" style="margin-top:6px;">
+              Pelo app nativo (<code>android/</code>) isso já é automático. Pelo navegador, use <strong>MacroDroid</strong> via HTTP POST:
+            </p>
+            <div class="section-row" style="margin-top:10px;">
+              <span class="muted"><strong>Notificações (WhatsApp / Apps):</strong></span>
+              <button id="btnCopiarZap" class="secondary-btn" type="button" style="padding:5px 10px;font-size:0.75rem;">Copiar URL</button>
+            </div>
+            <code id="webhookUrl" class="code-box"></code>
+            <p class="muted" style="margin-top:4px;">
+              JSON: <code>{"app":"WhatsApp","titulo":"[not_title]","texto":"[not_text]"}</code>
+            </p>
+            <div class="section-row" style="margin-top:10px;">
+              <span class="muted"><strong>SMS Recebido:</strong></span>
+              <button id="btnCopiarSms" class="secondary-btn" type="button" style="padding:5px 10px;font-size:0.75rem;">Copiar URL</button>
+            </div>
+            <code id="webhookSmsUrl" class="code-box"></code>
+            <p class="muted" style="margin-top:4px;">
+              JSON: <code>{"remetente":"[sms_number]","texto":"[sms_message]"}</code>
+            </p>
+            <button id="btnSimularMsg" class="secondary-btn" type="button" style="margin-top:10px;width:100%;">📩 Testar recebimento de SMS / WhatsApp agora</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
