@@ -287,7 +287,15 @@
               <button type="submit" class="primary-sm-btn">Memorizar</button>
             </div>
           </form>
-          <div id="listaMemorias" class="card-list"></div>
+          <div style="margin-top:14px;">
+            <strong style="font-size:0.86rem;">✨ O que eu já aprendi sobre você</strong>
+            <p class="muted" style="margin-top:2px;">Atualizado automaticamente conforme você conversa comigo.</p>
+            <div id="listaPerfilAprendido" class="card-list" style="margin-top:8px;"></div>
+          </div>
+          <div style="margin-top:16px;">
+            <strong style="font-size:0.86rem;">📝 Memórias salvas</strong>
+            <div id="listaMemorias" class="card-list" style="margin-top:8px;"></div>
+          </div>
         </div>
 
         <!-- Aba Diário / Histórico -->
@@ -397,6 +405,18 @@
               JSON: <code>{"remetente":"[sms_number]","texto":"[sms_message]"}</code>
             </p>
             <button id="btnSimularMsg" class="secondary-btn" type="button" style="margin-top:10px;width:100%;">📩 Testar recebimento de SMS / WhatsApp agora</button>
+          </div>
+
+          <div class="setting-card">
+            <strong>☁️ Backup da memória e perfil (4G / Render)</strong>
+            <p class="muted" style="margin-top:6px;">
+              Se hospedar no plano gratuito na nuvem, salve um backup aqui para nunca perder o que a Aura aprendeu sobre você.
+            </p>
+            <div class="section-row" style="margin-top:10px;gap:8px;">
+              <button id="btnExportarBackup" class="secondary-btn" type="button" style="flex:1;">⬇️ Baixar backup</button>
+              <button id="btnRestaurarBackup" class="secondary-btn" type="button" style="flex:1;">⬆️ Restaurar backup</button>
+            </div>
+            <input id="inputBackupFile" type="file" accept="application/json,.json" class="hidden" />
           </div>
         </div>
       </div>

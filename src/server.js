@@ -369,6 +369,9 @@ export function criarServidorAssistente({
           clienteGemini,
           googleCliente: google,
           pesquisadorWeb,
+          onAprendizadoAtualizado: () => {
+            broadcastSse('estado_atualizado', { ...repo.obterSnapshotEstado(), googleStatus: google.obterStatus() });
+          },
         });
         const estado = { ...repo.obterSnapshotEstado(), googleStatus: google.obterStatus() };
         broadcastSse('estado_atualizado', estado);
@@ -631,6 +634,35 @@ export function criarServidorAssistente({
 
       if (pathname === '/api/conversas' && metodo === 'DELETE') {
         repo.limparConversas();
+        const estado = repo.obterSnapshotEstado();
+        broadcastSse('estado_atualizado', estado);
+        enviarJson(res, 200, { ok: true, estado });
+        return;
+      }
+
+      const matchPerfil = pathname.match(/^\/api\/perfil\/([^/]+)\/(\d+)$/);
+      if (matchPerfil && metodo === 'DELETE') {
+        const categoria = decodeURIComponent(matchPerfil[1]);
+        const indice = Number.parseInt(matchPerfil[2], 10);
+        const ok = repo.removerFatoPerfil(categoria, indice);
+        if (!ok) {
+          enviarJson(res, 404, { erro: 'Fato não encontrado no perfil.' });
+          return;
+        }
+        const estado = repo.obterSnapshotEstado();
+        broadcastSse('estado_atualizado', estado);
+        enviarJson(res, 200, { ok: true, estado });
+        return;
+      }
+
+      if (pathname === '/api/backup' && metodo === 'GET') {
+        enviarJson(res, 200, repo.exportarBackup());
+        return;
+      }
+
+      if (pathname === '/api/backup' && metodo === 'POST') {
+        const body = await lerJsonBody(req);
+        repo.importarBackup(body);
         const estado = repo.obterSnapshotEstado();
         broadcastSse('estado_atualizado', estado);
         enviarJson(res, 200, { ok: true, estado });

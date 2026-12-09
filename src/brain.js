@@ -6,6 +6,10 @@ import {
   obterPeriodoDoDia,
 } from './config.js';
 import { pesquisarNaWeb } from './websearch.js';
+import {
+  extrairAprendizadoSobreUsuario,
+  formatarPerfilAprendidoParaPrompt,
+} from './learning.js';
 
 let aiClientPadrao = null;
 function obterClientePadrao() {
@@ -290,12 +294,15 @@ function montarBlocoContexto(repo, agora = new Date(), googleCtx = null) {
     ? googleCtx.arquivos.map((f) => `- ${f.nome} (${f.tipo})`).join('\n')
     : '';
 
+  const perfilAprendidoTexto = formatarPerfilAprendidoParaPrompt(repo.perfilAprendido);
+
   return {
     tempo,
     texto: [
       `DATA E HORA ATUAL: ${tempo.legivel} | ISO: ${tempo.isoLocal} | Período: ${periodo}`,
       `NOME DO ASSISTENTE: ${repo.config.nomeAssistente}`,
       sobreMim ? `\nSOBRE O MOISÉS (ficha pessoal):\n${sobreMim}` : '',
+      perfilAprendidoTexto ? `\nTUDO QUE VOCÊ JÁ APRENDEU SOBRE O MOISÉS:\n${perfilAprendidoTexto}` : '',
       `\nLEMBRETES PENDENTES DO MOISÉS:\n${linhasLembretes}`,
       `\nMEMÓRIAS PESSOAIS SALVAS:\n${linhasMemorias}`,
       linhasAgendaGoogle ? `\nGOOGLE AGENDA (PRÓXIMOS COMPROMISSOS):\n${linhasAgendaGoogle}` : '',
@@ -441,6 +448,8 @@ export async function conversarComAssistente({
   clienteGemini = null,
   googleCliente = null,
   pesquisadorWeb = pesquisarNaWeb,
+  aguardarAprendizado = false,
+  onAprendizadoAtualizado = null,
 }) {
   const textoLimpo = String(texto || '').trim();
   if (!textoLimpo && !audioBase64 && !imagemBase64) {
@@ -591,6 +600,25 @@ export async function conversarComAssistente({
     texto: falaFinal,
     expressao: expressaoFinal,
   });
+
+  // Auto-aprendizado contínuo sobre o Moisés em segundo plano
+  const tarefaAprendizado = extrairAprendizadoSobreUsuario({
+    textoUsuario: textoUsuarioSalvo,
+    falaAssistente: falaFinal,
+    repo,
+    clienteGemini: clienteGemini || obterClientePadrao(),
+  })
+    .then((resApr) => {
+      if (resApr?.alterou && typeof onAprendizadoAtualizado === 'function') {
+        onAprendizadoAtualizado(resApr.perfil);
+      }
+      return resApr;
+    })
+    .catch(() => ({ alterou: false }));
+
+  if (aguardarAprendizado) {
+    await tarefaAprendizado;
+  }
 
   return {
     fala: falaFinal,

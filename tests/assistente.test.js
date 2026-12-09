@@ -385,7 +385,11 @@ test('push + sms + notificacoes + alarmes pendentes: segundo plano e limpeza de 
       headers,
       body: JSON.stringify({ texto: 'O que chegou no meu celular?' }),
     });
-    const sysInstr = mockAi.chamadas[mockAi.chamadas.length - 1].config.systemInstruction;
+    const sysInstr =
+      [...mockAi.chamadas]
+        .reverse()
+        .find((c) => c.config?.systemInstruction?.includes('assistente pessoal completo'))
+        ?.config?.systemInstruction || '';
     assert.match(sysInstr, /Transportadora/);
     assert.match(sysInstr, /Rogeana: Traz pão quando voltar/);
 
@@ -522,6 +526,80 @@ test('google workspace + acoesCelular + pesquisa web: consulta Gmail, cria event
     assert.equal(resp.resposta.acoes.googleExecutado.eventoAgenda.titulo, 'Dentista');
     assert.match(resp.resposta.fala, /CPFL/);
     assert.ok(chamadasGoogle.some((c) => c.url.includes('calendar') && c.method === 'POST'));
+  } finally {
+    await fechar();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('aprendizado continuo do usuario, remocao via API e backup/restauracao', async () => {
+  const dir = criarDirTemp();
+  const repo = new RepositorioAssistente(dir);
+
+  let chamadas = 0;
+  const mockAi = criarMockGemini(() => {
+    chamadas += 1;
+    if (chamadas === 1) {
+      return {
+        fala: 'Que legal! Vou lembrar disso sobre você.',
+        expressao: 'feliz',
+      };
+    }
+    return {
+      teveFatoNovo: true,
+      identidade: ['Mora em Goiânia'],
+      familiaEPessoas: [],
+      rotinaEHorarios: [],
+      gostosEPreferencias: ['Gosta de café sem açúcar'],
+      objetivosEProjetos: [],
+      removerFatosAntigos: [],
+    };
+  });
+
+  await conversarComAssistente({
+    repo,
+    clienteGemini: mockAi,
+    texto: 'Eu moro em Goiânia e gosto de café sem açúcar todo dia de manhã.',
+    aguardarAprendizado: true,
+  });
+
+  assert.ok(repo.perfilAprendido.identidade.includes('Mora em Goiânia'));
+  assert.ok(repo.perfilAprendido.gostosEPreferencias.includes('Gosta de café sem açúcar'));
+
+  const { server, fechar } = criarServidorAssistente({
+    repo,
+    pastaWeb: path.resolve('public'),
+    clienteGemini: mockAi,
+    token: '',
+    intervaloSchedulerMs: 0,
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const est = await (await fetch(`${baseUrl}/api/estado`)).json();
+    assert.ok(est.perfilAprendido.identidade.includes('Mora em Goiânia'));
+
+    const backup = await (await fetch(`${baseUrl}/api/backup`)).json();
+    assert.ok(backup.perfilAprendido.gostosEPreferencias.includes('Gosta de café sem açúcar'));
+
+    const delResp = await (
+      await fetch(`${baseUrl}/api/perfil/gostosEPreferencias/0`, { method: 'DELETE' })
+    ).json();
+    assert.equal(delResp.ok, true);
+    assert.equal(delResp.estado.perfilAprendido.gostosEPreferencias.length, 0);
+
+    const restResp = await (
+      await fetch(`${baseUrl}/api/backup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(backup),
+      })
+    ).json();
+    assert.equal(restResp.ok, true);
+    assert.ok(restResp.estado.perfilAprendido.gostosEPreferencias.includes('Gosta de café sem açúcar'));
   } finally {
     await fechar();
     fs.rmSync(dir, { recursive: true, force: true });

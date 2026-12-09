@@ -417,6 +417,8 @@
     state.abortVoz = controller;
     definirEstadoVisual('speaking', 'Gerando voz...');
 
+    let usouFallbackNavegador = false;
+
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (state.token) headers['X-Assistente-Token'] = state.token;
@@ -428,19 +430,20 @@
         body: JSON.stringify({
           texto,
           voz: vozNatural,
-          velocidade: state.dados?.config?.velocidadeVoz || 1.05,
+          velocidade: state.dados?.config?.velocidadeVoz || 1.03,
         }),
       });
 
-      if (!resp.ok) throw new Error('Falha na voz neural');
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} em /api/voz`);
       const blob = await resp.blob();
+      if (!blob || blob.size < 256) throw new Error('Áudio neural vazio');
       if (controller.signal.aborted) return;
 
       const urlObj = URL.createObjectURL(blob);
       const audio = state.audioPlayer;
       definirEstadoVisual('speaking');
 
-      await new Promise((resolve) => {
+      await new Promise((resolve, reject) => {
         let fechado = false;
         const limpar = () => {
           if (fechado) return;
@@ -448,14 +451,19 @@
           URL.revokeObjectURL(urlObj);
           audio.onended = null;
           audio.onerror = null;
+        };
+        audio.onended = () => {
+          limpar();
           resolve();
         };
-        audio.onended = limpar;
-        audio.onerror = limpar;
-        audio.src = urlObj;
-        audio.play().catch(() => {
+        audio.onerror = () => {
           limpar();
-          falarComNavegador(texto, aoFinalizar);
+          reject(new Error('Falha ao reproduzir áudio neural'));
+        };
+        audio.src = urlObj;
+        audio.play().catch((err) => {
+          limpar();
+          reject(err || new Error('Autoplay bloqueado'));
         });
       });
 
@@ -464,12 +472,48 @@
       }
     } catch (erro) {
       if (erro?.name === 'AbortError') return;
+      console.warn('Voz neural indisponível neste turno, usando fallback do aparelho:', erro?.message || erro);
+      if (!state.avisoFallbackVozMostrado) {
+        state.avisoFallbackVozMostrado = true;
+        mostrarToast('Voz natural aguardando toque ou internet; usando voz reserva agora.', 'lembrete');
+      }
+      usouFallbackNavegador = true;
       falarComNavegador(texto, aoFinalizar);
     } finally {
       if (state.abortVoz === controller) {
         state.abortVoz = null;
       }
+      if (usouFallbackNavegador) return;
     }
+  }
+
+  let audioDesbloqueado = false;
+  function configurarDesbloqueioAudio() {
+    const desbloquear = () => {
+      if (audioDesbloqueado || state.falando) return;
+      const audio = state.audioPlayer;
+      if (!audio) return;
+      try {
+        // Silent WAV 1 sample para liberar reprodução automática após fetch assíncrono no Android
+        audio.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        audio.volume = 0.01;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            audio.pause();
+            audio.volume = 1;
+            audio.removeAttribute('src');
+            audioDesbloqueado = true;
+          }).catch(() => {
+            audio.volume = 1;
+          });
+        }
+      } catch {
+        audio.volume = 1;
+      }
+    };
+    window.addEventListener('pointerdown', desbloquear, { passive: true });
+    window.addEventListener('keydown', desbloquear, { passive: true });
   }
 
   // ==================== RECONHECIMENTO DE VOZ (STT + ANTI-ECO) ====================
@@ -1167,6 +1211,7 @@
     }
 
     renderizarLembretes(estado.lembretes || []);
+    renderizarPerfilAprendido(estado.perfilAprendido || {});
     renderizarMemorias(estado.memorias || []);
     renderizarDiario(
       estado.diario || [],
@@ -1285,6 +1330,61 @@
 
       card.append(main, btnDel);
       container.appendChild(card);
+    }
+  }
+
+  const ROTULOS_PERFIL = {
+    identidade: '👤 Identidade e vida',
+    familiaEPessoas: '👨‍👩‍👧 Família e pessoas',
+    rotinaEHorarios: '⏰ Rotina e horários',
+    gostosEPreferencias: '💜 Gostos e preferências',
+    objetivosEProjetos: '🎯 Objetivos e projetos',
+  };
+
+  function renderizarPerfilAprendido(perfil) {
+    const container = $('listaPerfilAprendido');
+    if (!container) return;
+    container.innerHTML = '';
+
+    const entries = Object.entries(ROTULOS_PERFIL)
+      .map(([cat, rotulo]) => ({ cat, rotulo, itens: Array.isArray(perfil?.[cat]) ? perfil[cat] : [] }))
+      .filter((x) => x.itens.length > 0);
+
+    if (!entries.length) {
+      container.innerHTML =
+        '<div class="empty-box">Ainda estou aprendendo sobre você. Converse naturalmente sobre sua rotina, trabalho, gostos e família que eu vou guardar aqui!</div>';
+      return;
+    }
+
+    for (const { cat, rotulo, itens } of entries) {
+      for (let idx = 0; idx < itens.length; idx++) {
+        const fato = itens[idx];
+        const card = document.createElement('div');
+        card.className = 'card-item';
+
+        const main = document.createElement('div');
+        main.className = 'card-main';
+        const badge = document.createElement('div');
+        badge.className = 'muted';
+        badge.textContent = rotulo;
+        const txt = document.createElement('div');
+        txt.className = 'card-title';
+        txt.style.marginTop = '2px';
+        txt.textContent = fato;
+        main.append(badge, txt);
+
+        const btnDel = document.createElement('button');
+        btnDel.className = 'icon-btn';
+        btnDel.textContent = '🗑';
+        btnDel.title = 'Remover aprendizado';
+        btnDel.onclick = async () => {
+          const resp = await api(`/api/perfil/${encodeURIComponent(cat)}/${idx}`, { method: 'DELETE' });
+          atualizarEstadoLocal(resp.estado);
+        };
+
+        card.append(main, btnDel);
+        container.appendChild(card);
+      }
     }
   }
 
@@ -1808,6 +1908,47 @@
     }
   });
 
+  $('btnExportarBackup')?.addEventListener('click', async () => {
+    try {
+      const dados = await api('/api/backup');
+      const blob = new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aura-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      mostrarToast('☁️ Backup exportado!', 'memoria');
+    } catch (erro) {
+      mostrarToast(`Erro ao exportar backup: ${erro.message}`, 'lembrete');
+    }
+  });
+
+  $('btnRestaurarBackup')?.addEventListener('click', () => {
+    $('inputBackupFile')?.click();
+  });
+
+  $('inputBackupFile')?.addEventListener('change', async (ev) => {
+    const file = ev.target?.files?.[0];
+    if (!file) return;
+    try {
+      const texto = await file.text();
+      const json = JSON.parse(texto);
+      const resp = await api('/api/backup', {
+        method: 'POST',
+        body: JSON.stringify(json),
+      });
+      if (resp?.estado) atualizarEstadoLocal(resp.estado);
+      mostrarToast('☁️ Backup restaurado com sucesso!', 'memoria');
+    } catch (erro) {
+      mostrarToast(`Arquivo de backup inválido: ${erro.message}`, 'lembrete');
+    } finally {
+      ev.target.value = '';
+    }
+  });
+
   // ==================== INICIALIZAÇÃO ====================
 
   async function inicializar() {
@@ -1852,6 +1993,7 @@
     }
 
     iniciarVidaDaCarinha();
+    configurarDesbloqueioAudio();
 
     try {
       const estado = await api('/api/estado');

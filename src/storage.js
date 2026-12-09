@@ -9,6 +9,11 @@ import {
   resolverPastaWhatsAppProjeto,
 } from './config.js';
 import { contemDadoSensivel, sanitizarTextoExterno } from './security.js';
+import {
+  CATEGORIAS_PERFIL,
+  criarPerfilVazio,
+  mesclarAprendizadoNoPerfil,
+} from './learning.js';
 
 const MAX_CONVERSA = 60;
 const MAX_MEMORIAS = 250;
@@ -52,6 +57,7 @@ export class RepositorioAssistente {
     this.arquivoDiario = path.join(this.pastaDados, 'diario_ambiente.json');
     this.arquivoSms = path.join(this.pastaDados, 'sms_recebidos.json');
     this.arquivoNotificacoes = path.join(this.pastaDados, 'notificacoes_android.json');
+    this.arquivoPerfilAprendido = path.join(this.pastaDados, 'perfil_aprendido.json');
     this.arquivoConfig = path.join(this.pastaDados, 'config_assistente.json');
 
     this.lembretes = [];
@@ -60,6 +66,7 @@ export class RepositorioAssistente {
     this.diario = [];
     this.sms = [];
     this.notificacoesAndroid = [];
+    this.perfilAprendido = criarPerfilVazio();
     this.config = {
       nomeAssistente: 'Aura',
       vozNatural: 'pt-BR-FranciscaNeural',
@@ -82,6 +89,7 @@ export class RepositorioAssistente {
     const diar = lerJsonSeguro(this.arquivoDiario, { itens: [] });
     const smsJson = lerJsonSeguro(this.arquivoSms, { itens: [] });
     const notifJson = lerJsonSeguro(this.arquivoNotificacoes, { itens: [] });
+    const perfilJson = lerJsonSeguro(this.arquivoPerfilAprendido, null);
     const cfg = lerJsonSeguro(this.arquivoConfig, {});
 
     this.lembretes = Array.isArray(lemb?.itens) ? lemb.itens : [];
@@ -90,6 +98,9 @@ export class RepositorioAssistente {
     this.diario = Array.isArray(diar?.itens) ? diar.itens : [];
     this.sms = Array.isArray(smsJson?.itens) ? smsJson.itens : [];
     this.notificacoesAndroid = Array.isArray(notifJson?.itens) ? notifJson.itens : [];
+    this.perfilAprendido = perfilJson && typeof perfilJson === 'object'
+      ? { ...criarPerfilVazio(), ...perfilJson }
+      : criarPerfilVazio();
     this.config = { ...this.config, ...(cfg && typeof cfg === 'object' ? cfg : {}) };
   }
 
@@ -571,6 +582,71 @@ export class RepositorioAssistente {
     return carregarSobreMim(ARQUIVO_SOBRE_MIM) || '';
   }
 
+  salvarPerfilAprendido() {
+    escritaAtomicaArquivo(this.arquivoPerfilAprendido, JSON.stringify(this.perfilAprendido, null, 2));
+  }
+
+  aplicarAprendizadoPerfil(extracao = {}) {
+    const { perfil, alterou } = mesclarAprendizadoNoPerfil(this.perfilAprendido, extracao);
+    if (alterou) {
+      this.perfilAprendido = perfil;
+      this.salvarPerfilAprendido();
+    }
+    return { perfil: this.perfilAprendido, alterou };
+  }
+
+  removerFatoPerfil(categoria, indice) {
+    if (!CATEGORIAS_PERFIL.includes(categoria)) return false;
+    const lista = Array.isArray(this.perfilAprendido[categoria]) ? this.perfilAprendido[categoria] : [];
+    if (indice < 0 || indice >= lista.length) return false;
+    lista.splice(indice, 1);
+    this.perfilAprendido[categoria] = lista;
+    this.perfilAprendido.atualizadoEm = new Date().toISOString();
+    this.salvarPerfilAprendido();
+    return true;
+  }
+
+  exportarBackup() {
+    return {
+      versao: 1,
+      exportadoEm: new Date().toISOString(),
+      lembretes: this.lembretes,
+      memorias: this.memorias,
+      perfilAprendido: this.perfilAprendido,
+      conversas: this.conversas,
+      diario: this.diario,
+      config: {
+        nomeAssistente: this.config.nomeAssistente,
+        vozNatural: this.config.vozNatural,
+        velocidadeVoz: this.config.velocidadeVoz,
+      },
+    };
+  }
+
+  importarBackup(dados = {}) {
+    if (!dados || typeof dados !== 'object') return false;
+    if (Array.isArray(dados.lembretes)) {
+      this.lembretes = dados.lembretes.slice(0, MAX_LEMBRETES);
+      this.salvarLembretes();
+    }
+    if (Array.isArray(dados.memorias)) {
+      this.memorias = dados.memorias.slice(0, MAX_MEMORIAS);
+      this.salvarMemorias();
+    }
+    if (dados.perfilAprendido && typeof dados.perfilAprendido === 'object') {
+      this.perfilAprendido = { ...criarPerfilVazio(), ...dados.perfilAprendido };
+      this.salvarPerfilAprendido();
+    }
+    if (Array.isArray(dados.conversas)) {
+      this.conversas = dados.conversas.slice(-MAX_CONVERSA);
+      this.salvarConversas();
+    }
+    if (dados.config && typeof dados.config === 'object') {
+      this.atualizarConfig(dados.config);
+    }
+    return true;
+  }
+
   /**
    * Integração opcional somente-leitura com os arquivos do bot de WhatsApp (Meu agente).
    */
@@ -693,6 +769,7 @@ export class RepositorioAssistente {
       lembretes: this.listarLembretes({ incluirConcluidos: true }),
       alertasPendentes: this.obterAlertasPendentes(new Date()),
       memorias: this.listarMemorias(),
+      perfilAprendido: this.perfilAprendido,
       conversas: this.obterConversasRecentes(30),
       diario: this.listarDiario(25),
       sms: this.listarSms(20),

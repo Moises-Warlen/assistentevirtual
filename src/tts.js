@@ -1,12 +1,12 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 export const VOZES_NEURAIS_PTBR = [
-  { id: 'pt-BR-FranciscaNeural', nome: 'Francisca (Feminina Natural)', genero: 'Female' },
-  { id: 'pt-BR-ThalitaMultilingualNeural', nome: 'Thalita (Feminina Suave)', genero: 'Female' },
-  { id: 'pt-BR-AntonioNeural', nome: 'Antonio (Masculina Natural)', genero: 'Male' },
+  { id: 'pt-BR-FranciscaNeural', nome: 'Francisca (Feminina Natural — HD)', genero: 'Female' },
+  { id: 'pt-BR-ThalitaMultilingualNeural', nome: 'Thalita (Feminina Suave — HD)', genero: 'Female' },
+  { id: 'pt-BR-AntonioNeural', nome: 'Antonio (Masculina Natural — HD)', genero: 'Male' },
 ];
 
-const CACHE_AUDIO_MAX = 24;
+const CACHE_AUDIO_MAX = 32;
 const cacheAudio = new Map();
 
 function converterVelocidadeParaProsody(velocidade = 1.0) {
@@ -26,7 +26,7 @@ function limparTextoParaVoz(texto = '') {
 async function sintetizarComVoz(texto, vozId, velocidade) {
   const tts = new MsEdgeTTS({ connectionTimeoutMs: 7000, synthesisTimeoutMs: 12000 });
   try {
-    await tts.setMetadata(vozId, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    await tts.setMetadata(vozId, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     const rate = converterVelocidadeParaProsody(velocidade);
     const { audioStream } = tts.toStream(texto, { rate });
     const chunks = [];
@@ -50,7 +50,7 @@ async function sintetizarComVoz(texto, vozId, velocidade) {
 export async function sintetizarVozNatural({
   texto,
   voz = 'pt-BR-FranciscaNeural',
-  velocidade = 1.05,
+  velocidade = 1.03,
 } = {}) {
   const limpo = limparTextoParaVoz(texto);
   if (!limpo) {
