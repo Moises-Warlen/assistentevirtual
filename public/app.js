@@ -1228,6 +1228,11 @@
     if ($('cfgCorTema')) $('cfgCorTema').value = tema;
     if ($('cfgPersonalidade')) $('cfgPersonalidade').value = estado?.config?.personalidade || 'amigavel';
     if ($('cfgModeloGemini')) $('cfgModeloGemini').value = estado?.config?.modeloGemini || 'gemini-3.5-flash-lite';
+    if ($('cfgZapNumero')) $('cfgZapNumero').value = estado?.config?.whatsappNumeroDestino || '';
+    if ($('cfgZapAuto')) $('cfgZapAuto').checked = estado?.config?.notificarWhatsAppAutomatico !== false;
+    if ($('cfgCallMeBotKey') && estado?.config?.callmebotApiKeyConfigurada && !$('cfgCallMeBotKey').value) {
+      $('cfgCallMeBotKey').placeholder = 'Chave já salva (digite outra para trocar)';
+    }
 
     const vozNat = estado?.config?.vozNatural || 'pt-BR-FranciscaNeural';
     $('cfgVozNatural').value = vozNat;
@@ -1753,6 +1758,43 @@
         : '⚡ Modelo atualizado!',
       'memoria'
     );
+  });
+
+  $('btnSalvarZap')?.addEventListener('click', async () => {
+    const whatsappNumeroDestino = ($('cfgZapNumero')?.value || '').replace(/\D/g, '');
+    const callmebotApiKey = ($('cfgCallMeBotKey')?.value || '').trim();
+    const payload = { whatsappNumeroDestino };
+    if (callmebotApiKey) payload.callmebotApiKey = callmebotApiKey;
+    await api('/api/config', { method: 'PATCH', body: JSON.stringify(payload) });
+    if ($('cfgZapNumero')) $('cfgZapNumero').value = whatsappNumeroDestino;
+    mostrarToast('💬 Configuração do WhatsApp salva!', 'memoria');
+  });
+
+  $('cfgZapAuto')?.addEventListener('change', async (ev) => {
+    await api('/api/config', {
+      method: 'PATCH',
+      body: JSON.stringify({ notificarWhatsAppAutomatico: Boolean(ev.target.checked) }),
+    });
+  });
+
+  $('btnTestarZapNotif')?.addEventListener('click', async () => {
+    try {
+      const whatsappNumeroDestino = ($('cfgZapNumero')?.value || '').replace(/\D/g, '');
+      const callmebotApiKey = ($('cfgCallMeBotKey')?.value || '').trim();
+      const payload = { whatsappNumeroDestino };
+      if (callmebotApiKey) payload.callmebotApiKey = callmebotApiKey;
+      await api('/api/config', { method: 'PATCH', body: JSON.stringify(payload) });
+
+      const r = await api('/api/whatsapp/testar', { method: 'POST' });
+      if (r.viaBot || r.viaCallMeBot) {
+        const canais = [r.viaBot ? 'Bot WhatsApp' : '', r.viaCallMeBot ? 'CallMeBot' : ''].filter(Boolean).join(' + ');
+        mostrarToast(`💬 Mensagem enviada para a fila (${canais})! Confira seu WhatsApp.`, 'memoria');
+      } else {
+        mostrarToast('Bot Meu agente não detectado e sem CallMeBot configurado.', 'lembrete');
+      }
+    } catch (erro) {
+      mostrarToast(`Erro ao testar WhatsApp: ${erro.message}`, 'lembrete');
+    }
   });
 
   $('cfgVozNatural').addEventListener('change', async (ev) => {

@@ -722,3 +722,75 @@ test('acoesCelular suportam ligar por nome de contato e atender/desligar ligacao
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('notificacoes no WhatsApp para outro numero via fila do bot e CallMeBot', async () => {
+  const dir = criarDirTemp();
+  const dirBot = criarDirTemp();
+  const repo = new RepositorioAssistente(dir, { pastaWhatsApp: dirBot });
+
+  const mockAi = criarMockGemini({
+    fala: 'Enviei o recado pro seu outro WhatsApp.',
+    expressao: 'feliz',
+    enviarZapParaMim: { mensagem: 'Lembrete: comprar café na volta!' },
+  });
+
+  const chamadasFetch = [];
+  const mockFetch = async (url) => {
+    chamadasFetch.push(url);
+    return { ok: true, status: 200 };
+  };
+
+  const { server, fechar } = criarServidorAssistente({
+    repo,
+    pastaWeb: path.resolve('public'),
+    clienteGemini: mockAi,
+    token: '',
+    intervaloSchedulerMs: 0,
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const cfgResp = await (
+      await fetch(`${baseUrl}/api/config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          whatsappNumeroDestino: '5562999887766',
+          notificarWhatsAppAutomatico: true,
+        }),
+      })
+    ).json();
+    assert.equal(cfgResp.config.whatsappNumeroDestino, '5562999887766');
+
+    const testZap = await (
+      await fetch(`${baseUrl}/api/whatsapp/testar`, { method: 'POST' })
+    ).json();
+    assert.equal(testZap.ok ?? testZap.enviado, true);
+    assert.equal(testZap.viaBot, true);
+    assert.equal(testZap.numeroDestino, '5562999887766');
+
+    const filaPath = path.join(dirBot, 'fila_notificacoes_aura.json');
+    const fila = JSON.parse(fs.readFileSync(filaPath, 'utf8'));
+    assert.equal(fila.length, 1);
+    assert.equal(fila[0].numeroDestino, '5562999887766');
+    assert.match(fila[0].texto, /Teste da Aura/);
+
+    const { enviarNotificacaoWhatsApp } = await import('../src/whatsappNotify.js');
+    repo.atualizarConfig({ callmebotApiKey: 'key123' });
+    const resCallMe = await enviarNotificacaoWhatsApp({
+      repo,
+      titulo: 'Aviso CallMeBot',
+      texto: 'Oi do outro número',
+      fetchImpl: mockFetch,
+    });
+    assert.equal(resCallMe.viaCallMeBot, true);
+    assert.ok(chamadasFetch[0].includes('phone=5562999887766') && chamadasFetch[0].includes('apikey=key123'));
+  } finally {
+    await fechar();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dirBot, { recursive: true, force: true });
+  }
+});

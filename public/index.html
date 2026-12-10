@@ -399,6 +399,28 @@
           </div>
 
           <div class="setting-card">
+            <strong>💬 Notificações no WhatsApp (seu outro número ou atual)</strong>
+            <p class="muted" style="margin-top:4px;">
+              Receba seus lembretes vencidos e avisos direto no WhatsApp. Se deixar o número vazio, envia para o próprio WhatsApp do bot conectado.
+            </p>
+            <label for="cfgZapNumero" style="margin-top:10px;">Número do WhatsApp para receber alertas (com 55 + DDD)</label>
+            <div class="quick-form-row">
+              <input id="cfgZapNumero" type="tel" placeholder="Ex: 5562999999999" />
+              <button id="btnSalvarZap" class="primary-sm-btn" type="button">Salvar</button>
+            </div>
+            <label for="cfgCallMeBotKey" style="margin-top:10px;">Chave CallMeBot (opcional — só para nuvem sem bot PC)</label>
+            <input id="cfgCallMeBotKey" type="text" placeholder="Opcional: API key do CallMeBot" />
+            <div class="toggle-row" style="margin-top:10px;">
+              <div>
+                <strong>Enviar lembretes vencidos no WhatsApp</strong>
+                <p class="muted">Envia mensagem automática no seu WhatsApp quando vencer.</p>
+              </div>
+              <input id="cfgZapAuto" type="checkbox" checked />
+            </div>
+            <button id="btnTestarZapNotif" class="secondary-btn" type="button" style="margin-top:10px;width:100%;">💬 Enviar teste para o WhatsApp agora</button>
+          </div>
+
+          <div class="setting-card">
             <strong>🔵 Conta Google (Agenda, Gmail e Drive)</strong>
             <p id="statusGoogle" class="muted" style="margin-top:4px;">Verificando...</p>
             <div class="quick-form-row" style="margin-top:10px;">

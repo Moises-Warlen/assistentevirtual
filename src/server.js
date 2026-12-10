@@ -12,6 +12,7 @@ import {
 import { VOZES_NEURAIS_PTBR, sintetizarVozNatural } from './tts.js';
 import { GerenciadorPush } from './push.js';
 import { ClienteGoogleWorkspace } from './google.js';
+import { enviarNotificacaoWhatsApp, formatarLembreteWhatsApp } from './whatsappNotify.js';
 
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 
@@ -149,6 +150,10 @@ export function criarServidorAssistente({
       for (const lembrete of disparados) {
         broadcastSse('lembrete_disparado', montarPayloadLembrete(lembrete));
         pushMgr.enviarAlertaLembrete(lembrete).catch(() => {});
+        enviarNotificacaoWhatsApp({
+          repo,
+          texto: formatarLembreteWhatsApp(lembrete, repo.config.nomeAssistente),
+        }).catch(() => {});
       }
       broadcastSse('estado_atualizado', repo.obterSnapshotEstado());
     }
@@ -656,6 +661,17 @@ export function criarServidorAssistente({
         const estado = repo.obterSnapshotEstado();
         broadcastSse('estado_atualizado', estado);
         enviarJson(res, 200, { ok: true, estado });
+        return;
+      }
+
+      if (pathname === '/api/whatsapp/testar' && metodo === 'POST') {
+        const resZap = await enviarNotificacaoWhatsApp({
+          repo,
+          titulo: `🔔 Teste da ${repo.config.nomeAssistente}`,
+          texto: 'Se você recebeu esta mensagem no WhatsApp, suas notificações automáticas da Aura estão funcionando!',
+          forcar: true,
+        });
+        enviarJson(res, 200, resZap);
         return;
       }
 

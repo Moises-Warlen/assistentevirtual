@@ -77,6 +77,9 @@ export class RepositorioAssistente {
       velocidadeVoz: 1.05,
       tomVoz: 1.0,
       falarLembretesAutomatico: true,
+      whatsappNumeroDestino: '',
+      callmebotApiKey: '',
+      notificarWhatsAppAutomatico: true,
     };
 
     this.carregar();
@@ -189,6 +192,15 @@ export class RepositorioAssistente {
     }
     if (typeof parcial.falarLembretesAutomatico === 'boolean') {
       permitido.falarLembretesAutomatico = parcial.falarLembretesAutomatico;
+    }
+    if (typeof parcial.whatsappNumeroDestino === 'string') {
+      permitido.whatsappNumeroDestino = parcial.whatsappNumeroDestino.replace(/\D/g, '').slice(0, 18);
+    }
+    if (typeof parcial.callmebotApiKey === 'string') {
+      permitido.callmebotApiKey = parcial.callmebotApiKey.trim().slice(0, 80);
+    }
+    if (typeof parcial.notificarWhatsAppAutomatico === 'boolean') {
+      permitido.notificarWhatsAppAutomatico = parcial.notificarWhatsAppAutomatico;
     }
     this.config = { ...this.config, ...permitido };
     this.salvarConfig();
@@ -634,6 +646,8 @@ export class RepositorioAssistente {
         modeloGemini: this.config.modeloGemini,
         vozNatural: this.config.vozNatural,
         velocidadeVoz: this.config.velocidadeVoz,
+        whatsappNumeroDestino: this.config.whatsappNumeroDestino,
+        notificarWhatsAppAutomatico: this.config.notificarWhatsAppAutomatico,
       },
     };
   }
@@ -783,6 +797,9 @@ export class RepositorioAssistente {
         velocidadeVoz: this.config.velocidadeVoz,
         tomVoz: this.config.tomVoz,
         falarLembretesAutomatico: this.config.falarLembretesAutomatico,
+        whatsappNumeroDestino: this.config.whatsappNumeroDestino || '',
+        callmebotApiKeyConfigurada: Boolean(this.config.callmebotApiKey),
+        notificarWhatsAppAutomatico: this.config.notificarWhatsAppAutomatico !== false,
       },
       lembretes: this.listarLembretes({ incluirConcluidos: true }),
       alertasPendentes: this.obterAlertasPendentes(new Date()),

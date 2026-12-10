@@ -10,6 +10,7 @@ import {
   extrairAprendizadoSobreUsuario,
   formatarPerfilAprendidoParaPrompt,
 } from './learning.js';
+import { enviarNotificacaoWhatsApp } from './whatsappNotify.js';
 
 let aiClientPadrao = null;
 function obterClientePadrao() {
@@ -184,6 +185,14 @@ export const SCHEMA_ASSISTENTE = {
         buscarDriveQuery: { type: Type.STRING, description: 'Nome ou termo de arquivo no Google Drive se precisar localizar um documento.' },
         pesquisarWebQuery: { type: Type.STRING, description: 'Termo curto para buscar na internet caso o usuário pergunte algo atual da web.' },
       },
+    },
+    enviarZapParaMim: {
+      type: Type.OBJECT,
+      description: 'Use quando o usuário pedir explicitamente para enviar um aviso, resumo ou lembrete para o WhatsApp dele agora.',
+      properties: {
+        mensagem: { type: Type.STRING, description: 'Texto curto e claro para enviar ao WhatsApp do usuário.' },
+      },
+      required: ['mensagem'],
     },
   },
   required: ['fala', 'expressao'],
@@ -480,6 +489,7 @@ export async function conversarComAssistente({
   clienteGemini = null,
   googleCliente = null,
   pesquisadorWeb = pesquisarNaWeb,
+  enviarWhatsAppFn = enviarNotificacaoWhatsApp,
   aguardarAprendizado = false,
   onAprendizadoAtualizado = null,
 }) {
@@ -634,6 +644,18 @@ export async function conversarComAssistente({
       acoes.googleExecutado.emailEnviado = await googleCliente.enviarEmail(dados.acoesGoogle.enviarEmail);
     } catch (e) {
       acoes.googleExecutado.erroEmail = e.message;
+    }
+  }
+  if (dados?.enviarZapParaMim?.mensagem && typeof enviarWhatsAppFn === 'function') {
+    try {
+      acoes.whatsappNotificado = await enviarWhatsAppFn({
+        repo,
+        titulo: `💬 ${repo.config.nomeAssistente}`,
+        texto: dados.enviarZapParaMim.mensagem,
+        forcar: true,
+      });
+    } catch (e) {
+      acoes.erroWhatsappNotif = e.message;
     }
   }
 
