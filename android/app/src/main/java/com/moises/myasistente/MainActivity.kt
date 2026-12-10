@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var comandoPendente: String? = null
     private var paginaCarregada = false
     private var falaRecognizer: SpeechRecognizer? = null
+    private val audioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private val launcherFotoCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap == null) return@registerForActivityResult
@@ -483,37 +484,53 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnServer = Button(this).apply {
-            text = "🌐"
-            textSize = 13f
-            setPadding(8, 6, 8, 6)
+            text = "🌐 Servidor"
+            textSize = 11f
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(6, 6, 6, 6)
+            setSingleLine(true)
             setOnClickListener { abrirConfiguracaoServidor() }
         }
 
         val btnFalarTopo = Button(this).apply {
             text = "🎙️ Falar"
             textSize = 11f
-            setPadding(8, 6, 8, 6)
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(6, 6, 6, 6)
+            setSingleLine(true)
             setOnClickListener { comecarReconhecimentoFalaNoApp() }
         }
 
         btnWake = Button(this).apply {
             textSize = 11f
-            setPadding(8, 6, 8, 6)
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(6, 6, 6, 6)
+            setSingleLine(true)
             setOnClickListener { alternarEscuta24h() }
         }
         atualizarBotaoEscuta24h()
 
         val btnPermissoes = Button(this).apply {
-            text = "🔔"
-            textSize = 13f
-            setPadding(8, 6, 8, 6)
+            text = "🔔 Permissões"
+            textSize = 11f
+            isAllCaps = false
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(6, 6, 6, 6)
+            setSingleLine(true)
             setOnClickListener { abrirMenuPermissoes() }
         }
 
-        barra.addView(btnServer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f))
-        barra.addView(btnFalarTopo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
-        barra.addView(btnWake, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        barra.addView(btnPermissoes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f))
+        barra.addView(btnServer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnFalarTopo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
+        barra.addView(btnWake, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnPermissoes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -608,7 +625,7 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
-    private fun comecarReconhecimentoFalaNoApp() {
+    private fun comecarReconhecimentoFalaNoApp(tentativa: Int = 0) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pedirPermissoesBasicas()
             atualizarEstadoEscutaWebView(false, "Permita o microfone para conversar por voz.")
@@ -620,61 +637,76 @@ class MainActivity : AppCompatActivity() {
         }
 
         atualizarEstadoEscutaWebView(true, "")
-        try {
-            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
-                action = AuraBackgroundService.ACTION_PAUSE_WAKE
-            })
-        } catch (_: Exception) {
-        }
-
-        webView.postDelayed({
+        audioExecutor.execute {
+            AuraBackgroundService.pausarEscutaSincrono()
             try {
-                falaRecognizer?.destroy()
-                val sr = SpeechRecognizer.createSpeechRecognizer(this)
-                falaRecognizer = sr
-                sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-                        if (txt.isNotBlank()) atualizarEstadoEscutaWebView(true, txt)
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        val txt = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
-                        encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
-                        if (txt.isNotBlank()) {
-                            atualizarEstadoEscutaWebView(false, "")
-                            entregarComandoAoWebView(txt)
-                        } else {
-                            atualizarEstadoEscutaWebView(false, "Não entendi o que você disse.")
-                        }
-                    }
-
-                    override fun onError(error: Int) {
-                        encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
-                        val msg = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) "" else "Não consegui ouvir agora."
-                        atualizarEstadoEscutaWebView(false, msg)
-                    }
-                })
-
-                val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                }
-                sr.startListening(recIntent)
-            } catch (_: Exception) {
-                encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
-                atualizarEstadoEscutaWebView(false, "Erro ao abrir o microfone.")
+                Thread.sleep(260L)
+            } catch (_: InterruptedException) {
             }
-        }, 220L)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                try {
+                    falaRecognizer?.destroy()
+                    val sr = SpeechRecognizer.createSpeechRecognizer(this)
+                    falaRecognizer = sr
+                    sr.setRecognitionListener(object : RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {}
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {}
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                            if (txt.isNotBlank()) atualizarEstadoEscutaWebView(true, txt)
+                        }
+
+                        override fun onResults(results: Bundle?) {
+                            val txt = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                            encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                            if (txt.isNotBlank()) {
+                                atualizarEstadoEscutaWebView(false, "")
+                                entregarComandoAoWebView(txt)
+                            } else {
+                                atualizarEstadoEscutaWebView(false, "Não entendi o que você disse.")
+                            }
+                        }
+
+                        override fun onError(error: Int) {
+                            if (tentativa == 0 && (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
+                                try {
+                                    falaRecognizer?.destroy()
+                                } catch (_: Exception) {
+                                }
+                                falaRecognizer = null
+                                webView.postDelayed({ comecarReconhecimentoFalaNoApp(tentativa = 1) }, 350L)
+                                return
+                            }
+                            encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                            val msg = when (error) {
+                                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Não ouvi nenhuma fala. Tente falar mais perto."
+                                SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Microfone ocupado pelo sistema. Tente tocar em Falar de novo."
+                                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Sem internet para transcrever voz agora."
+                                else -> "Não consegui ouvir agora (erro $error)."
+                            }
+                            atualizarEstadoEscutaWebView(false, msg)
+                        }
+                    })
+
+                    val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                        putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    }
+                    sr.startListening(recIntent)
+                } catch (_: Exception) {
+                    encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                    atualizarEstadoEscutaWebView(false, "Erro ao abrir o microfone.")
+                }
+            }
+        }
     }
 
     private fun encerrarReconhecimentoFalaNoApp(notificarCancelado: Boolean) {
@@ -714,6 +746,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        audioExecutor.shutdownNow()
         try {
             falaRecognizer?.destroy()
         } catch (_: Exception) {

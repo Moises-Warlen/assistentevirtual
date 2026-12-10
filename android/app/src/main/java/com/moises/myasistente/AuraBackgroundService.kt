@@ -36,6 +36,12 @@ class AuraBackgroundService : Service(), RecognitionListener {
         const val ACTION_RESUME_WAKE = "com.moises.myasistente.RESUME_WAKE"
         const val EXTRA_COMANDO_VOZ = "extra_comando_voz"
         @Volatile var pausadoParaApp = false
+        @Volatile var instance: AuraBackgroundService? = null
+
+        fun pausarEscutaSincrono() {
+            pausadoParaApp = true
+            instance?.pararEscutaVosk(cancelarRapido = true)
+        }
     }
 
     private var scheduler: ScheduledExecutorService? = null
@@ -49,6 +55,7 @@ class AuraBackgroundService : Service(), RecognitionListener {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         iniciarNotificacaoPersistente()
         scheduler = Executors.newSingleThreadScheduledExecutor().apply {
             scheduleAtFixedRate({ sincronizarAlarmes() }, 2, 30, TimeUnit.SECONDS)
@@ -82,8 +89,9 @@ class AuraBackgroundService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         scheduler?.shutdownNow()
-        pararEscutaVosk()
+        pararEscutaVosk(cancelarRapido = true)
         try {
             voskModel?.close()
         } catch (_: Exception) {
@@ -163,13 +171,16 @@ class AuraBackgroundService : Service(), RecognitionListener {
         partialWakeLock = null
     }
 
-    private fun pararEscutaVosk() {
+    private fun pararEscutaVosk(cancelarRapido: Boolean = false) {
+        val svc = speechService
+        speechService = null
         try {
-            speechService?.stop()
-            speechService?.shutdown()
+            if (svc != null) {
+                if (cancelarRapido) svc.cancel() else svc.stop()
+                svc.shutdown()
+            }
         } catch (_: Exception) {
         }
-        speechService = null
         liberarPartialWakeLock()
     }
 
@@ -311,7 +322,7 @@ class AuraBackgroundService : Service(), RecognitionListener {
 
         ultimoWakeMs = agora
         pausadoParaApp = true
-        pararEscutaVosk()
+        pararEscutaVosk(cancelarRapido = true)
         acordarTelaEEntregarComando("")
     }
 
