@@ -108,7 +108,7 @@ class AuraAccessibilityService : AccessibilityService() {
             else -> null
         }
 
-        if (trecho != null && !sb.contains(trecho)) {
+        if (trecho != null && sb.indexOf(trecho) < 0) {
             if (sb.isNotEmpty()) sb.append(" | ")
             sb.append(trecho)
         }

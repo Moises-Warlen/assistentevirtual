@@ -4,5 +4,5 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
-    android:description="Permite que seu assistente pessoal leia a tela, clique em botões, volte, role e execute comandos no seu celular."
+    android:description="@string/accessibility_service_description"
     android:notificationTimeout="120" />

@@ -163,7 +163,7 @@ class MainActivity : AppCompatActivity() {
             val limpa = query.trim()
             if (limpa.isBlank()) return false
             val appIntent = Intent(Intent.ACTION_SEARCH).apply {
-                `package` = "com.google.android.youtube"
+                setPackage("com.google.android.youtube")
                 putExtra("query", limpa)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -186,7 +186,7 @@ class MainActivity : AppCompatActivity() {
             val limpa = destino.trim()
             if (limpa.isBlank()) return false
             val gmmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(limpa)}")).apply {
-                `package` = "com.google.android.apps.maps"
+                setPackage("com.google.android.apps.maps")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             return try {
