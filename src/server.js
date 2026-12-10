@@ -675,8 +675,17 @@ export function criarServidorAssistente({
 
       enviarJson(res, 404, { erro: 'Rota não encontrada.' });
     } catch (erro) {
-      const status = erro?.statusCode || 500;
-      enviarJson(res, status, { erro: erro?.message || 'Erro interno no assistente.' });
+      const rawMsg = String(erro?.message || 'Erro interno no assistente.');
+      let msgAmigavel = rawMsg;
+      if (/503|UNAVAILABLE|high demand|overloaded/i.test(rawMsg)) {
+        msgAmigavel = 'O servidor do Gemini está com pico de acessos agora. Tente falar de novo em alguns segundos.';
+      } else if (/429|RESOURCE_EXHAUSTED|quota/i.test(rawMsg)) {
+        msgAmigavel = 'Cota momentânea gratuita do Gemini atingida. Aguarde alguns segundos e tente de novo.';
+      } else if (/API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
+        msgAmigavel = 'Chave GEMINI_API_KEY inválida ou expirada no servidor.';
+      }
+      const status = erro?.statusCode || (/503|429/.test(rawMsg) ? 503 : 500);
+      enviarJson(res, status, { erro: msgAmigavel });
     }
   });
 

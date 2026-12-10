@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const MODELO_GEMINI = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
-export const MODELOS_RESERVA_GEMINI = ['gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+export const MODELOS_RESERVA_GEMINI = ['gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3.6-flash'];
 export const ARQUIVO_SOBRE_MIM = path.resolve('sobre_mim.txt');
 export const PASTA_DADOS_PADRAO = path.resolve('dados_assistente');
 

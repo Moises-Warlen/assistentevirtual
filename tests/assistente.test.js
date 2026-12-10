@@ -664,3 +664,35 @@ test('personalizacao completa: troca nome, personalidade, corTema e modeloGemini
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('fallback automatico quando modelo Gemini principal retorna 503 UNAVAILABLE', async () => {
+  const dir = criarDirTemp();
+  const repo = new RepositorioAssistente(dir);
+  const modelosTentados = [];
+
+  const mockAi503 = {
+    models: {
+      async generateContent(params) {
+        modelosTentados.push(params.model);
+        if (params.model === 'gemini-3.5-flash-lite') {
+          throw new Error('{"error":{"code":503,"message":"high demand","status":"UNAVAILABLE"}}');
+        }
+        return { text: JSON.stringify({ fala: 'Respondido pelo modelo reserva!', expressao: 'feliz' }) };
+      },
+    },
+  };
+
+  try {
+    const res = await conversarComAssistente({
+      repo,
+      texto: 'Oi tudo bem?',
+      clienteGemini: mockAi503,
+    });
+    assert.equal(res.fala, 'Respondido pelo modelo reserva!');
+    assert.equal(res.modelo, 'gemini-3.5-flash');
+    assert.equal(modelosTentados[0], 'gemini-3.5-flash-lite');
+    assert.equal(modelosTentados[1], 'gemini-3.5-flash');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

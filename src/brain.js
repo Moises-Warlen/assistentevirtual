@@ -349,7 +349,11 @@ async function chamarGeminiComReserva({ cliente, contents, systemInstruction, sc
   );
 
   let ultimoErro = null;
-  for (const modelo of modelos) {
+  const tentativas = [...modelos];
+  let esperouRetry = false;
+
+  for (let i = 0; i < tentativas.length; i++) {
+    const modelo = tentativas[i];
     try {
       const resp = await ai.models.generateContent({
         model: modelo,
@@ -367,8 +371,19 @@ async function chamarGeminiComReserva({ cliente, contents, systemInstruction, sc
     } catch (erro) {
       ultimoErro = erro;
       const msg = String(erro?.message || erro || '');
-      const recuperavel = /503|429|404|overloaded|unavailable|quota|RESOURCE_EXHAUSTED/i.test(msg);
+      const status = Number(erro?.status || erro?.code || 0);
+      const recuperavel =
+        status === 503 ||
+        status === 429 ||
+        status === 404 ||
+        /503|429|404|overloaded|unavailable|high demand|quota|RESOURCE_EXHAUSTED/i.test(msg);
       if (!recuperavel) break;
+
+      if (!esperouRetry && i === tentativas.length - 1 && /503|overloaded|unavailable|high demand/i.test(msg)) {
+        esperouRetry = true;
+        await new Promise((r) => setTimeout(r, 900));
+        tentativas.push(...modelos.slice(0, 2));
+      }
     }
   }
   throw ultimoErro || new Error('Falha ao consultar o Gemini.');

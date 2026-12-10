@@ -1021,9 +1021,11 @@
       executarAcoesNoCelular(acoes.acoesCelular || []);
       falarTexto(resp?.fala || 'Pronto!', { expressao: resp?.expressao || 'feliz' });
     } catch (erro) {
-      definirEstadoVisual('idle', 'Erro de conexão');
+      const msgErro = String(erro?.message || 'Erro ao responder.');
+      const ehRede = /failed to fetch|networkerror|load failed|conectar/i.test(msgErro);
+      definirEstadoVisual('idle', ehRede ? 'Erro de conexão' : 'IA ocupada no momento');
       definirExpressao('alerta');
-      elAssistantSpeech.textContent = `Ops, não consegui responder agora: ${erro.message}`;
+      elAssistantSpeech.textContent = `Ops, não consegui responder agora: ${msgErro}`;
     } finally {
       state.enviando = false;
     }
