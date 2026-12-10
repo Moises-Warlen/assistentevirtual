@@ -2,6 +2,7 @@ package com.moises.myasistente
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.app.NotificationChannel
@@ -10,6 +11,7 @@ import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
@@ -20,6 +22,7 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Base64
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -31,11 +34,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.text.Normalizer
 
 class MainActivity : AppCompatActivity() {
@@ -44,6 +49,20 @@ class MainActivity : AppCompatActivity() {
     private var comandoPendente: String? = null
     private var paginaCarregada = false
     private var falaRecognizer: SpeechRecognizer? = null
+
+    private val launcherFotoCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap == null) return@registerForActivityResult
+        try {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            val quoted = JSONObject.quote("data:image/jpeg;base64,$b64")
+            webView.post {
+                webView.evaluateJavascript("window.auraReceberFotoNativa && window.auraReceberFotoNativa($quoted);", null)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     inner class AndroidBridge {
         @JavascriptInterface
@@ -305,6 +324,27 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun testarAlertaNativo() {
             runOnUiThread { dispararNotificacaoTesteNativa() }
+        }
+
+        @JavascriptInterface
+        fun tirarFotoNativa() {
+            runOnUiThread {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    pedirPermissoesBasicas()
+                    Toast.makeText(this@MainActivity, "Libere a câmera e toque em Ver novamente.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                try {
+                    launcherFotoCamera.launch(null)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Não consegui abrir a câmera.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun testarPermissoesAutomatico() {
+            runOnUiThread { testarELevarParaProximaPermissao() }
         }
 
         @JavascriptInterface
@@ -615,51 +655,145 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun abrirMenuPermissoes() {
-        val opcoes = arrayOf(
-            "1. Ler notificações (WhatsApp / Bancos / Gmail)",
-            "2. Permitir alarmes exatos",
-            "3. Ignorar otimização de bateria (rodar 24h)",
-            "4. Aparecer sobre outros apps (abrir com tela apagada)",
-            "5. Acessibilidade (clicar na tela, voltar, rolar, ler apps)"
+    private fun temPermissoesBasicas(): Boolean {
+        val perms = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.READ_SMS
         )
-        AlertDialog.Builder(this)
-            .setTitle("Permissões para controle total")
-            .setItems(opcoes) { _, which ->
-                when (which) {
-                    0 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    1 -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                            data = Uri.parse("package:$packageName")
-                        })
-                    } else {
-                        Toast.makeText(this, "Já liberado nesta versão do Android.", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> {
-                        val pm = getSystemService(POWER_SERVICE) as PowerManager
-                        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = Uri.parse("package:$packageName")
-                            })
-                        } else {
-                            Toast.makeText(this, "Bateria já configurada sem restrições!", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    3 -> {
-                        if (!Settings.canDrawOverlays(this)) {
-                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-                                data = Uri.parse("package:$packageName")
-                            })
-                        } else {
-                            Toast.makeText(this, "Permissão de sobreposição já ativada!", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    4 -> {
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        Toast.makeText(this, "Ative 'Aura - Controle Total do Celular'", Toast.LENGTH_LONG).show()
-                    }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return perms.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun temLeitorNotificacoes(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+        return enabled.contains(packageName)
+    }
+
+    private fun temAlarmeExato(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return am.canScheduleExactAlarms()
+    }
+
+    private fun temBateriaLivre(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun temSobreposicao(): Boolean {
+        return Settings.canDrawOverlays(this)
+    }
+
+    private fun temAcessibilidade(): Boolean {
+        if (AuraAccessibilityService.instance != null) return true
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        return enabled.contains(packageName)
+    }
+
+    private fun abrirPermissaoPorIndice(idx: Int) {
+        when (idx) {
+            0 -> {
+                if (!temPermissoesBasicas()) {
+                    pedirPermissoesBasicas()
+                } else {
+                    Toast.makeText(this, "✅ Microfone, Câmera, SMS e Notificações já liberados!", Toast.LENGTH_SHORT).show()
                 }
             }
-            .show()
+            1 -> {
+                Toast.makeText(this, "Ative 'Aura - Leitor de Notificações'", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            2 -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.parse("package:$packageName")
+                })
+            } else {
+                Toast.makeText(this, "✅ Já liberado nesta versão do Android.", Toast.LENGTH_SHORT).show()
+            }
+            3 -> {
+                if (!temBateriaLivre()) {
+                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = Uri.parse("package:$packageName")
+                    })
+                } else {
+                    Toast.makeText(this, "✅ Bateria já configurada sem restrições!", Toast.LENGTH_SHORT).show()
+                }
+            }
+            4 -> {
+                if (!temSobreposicao()) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                        data = Uri.parse("package:$packageName")
+                    })
+                } else {
+                    Toast.makeText(this, "✅ Sobreposição já ativada!", Toast.LENGTH_SHORT).show()
+                }
+            }
+            5 -> {
+                Toast.makeText(this, "Procure e ative 'Aura - Controle Total do Celular'", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+    }
+
+    private fun testarELevarParaProximaPermissao() {
+        val pendentes = listOf(
+            Triple(0, temPermissoesBasicas(), "Microfone, Câmera, SMS e Notificações"),
+            Triple(1, temLeitorNotificacoes(), "Ler notificações (WhatsApp / Bancos / Gmail)"),
+            Triple(2, temAlarmeExato(), "Permitir alarmes exatos"),
+            Triple(3, temBateriaLivre(), "Ignorar otimização de bateria"),
+            Triple(4, temSobreposicao(), "Aparecer sobre outros apps"),
+            Triple(5, temAcessibilidade(), "Acessibilidade (controle total do celular)")
+        )
+        val primeiraFaltando = pendentes.firstOrNull { !it.second }
+        if (primeiraFaltando == null) {
+            Toast.makeText(this, "🎉 Tudo certo! Todas as 6 permissões estão liberadas!", Toast.LENGTH_LONG).show()
+            abrirMenuPermissoes()
+            return
+        }
+        Toast.makeText(this, "Falta: ${primeiraFaltando.third}. Abrindo agora para você aceitar!", Toast.LENGTH_LONG).show()
+        abrirPermissaoPorIndice(primeiraFaltando.first)
+    }
+
+    private fun abrirMenuPermissoes() {
+        fun marca(ok: Boolean) = if (ok) "✅" else "❌ FALTA"
+        val faltandoCount = listOf(
+            temPermissoesBasicas(),
+            temLeitorNotificacoes(),
+            temAlarmeExato(),
+            temBateriaLivre(),
+            temSobreposicao(),
+            temAcessibilidade()
+        ).count { !it }
+
+        val opcoes = arrayOf(
+            "${marca(temPermissoesBasicas())} 1. Microfone, Câmera, SMS e Notificações",
+            "${marca(temLeitorNotificacoes())} 2. Ler notificações (WhatsApp / Bancos / Gmail)",
+            "${marca(temAlarmeExato())} 3. Permitir alarmes exatos",
+            "${marca(temBateriaLivre())} 4. Ignorar otimização de bateria (24h)",
+            "${marca(temSobreposicao())} 5. Aparecer sobre outros apps (tela apagada)",
+            "${marca(temAcessibilidade())} 6. Acessibilidade (clicar, voltar, rolar, ler tela)"
+        )
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(
+                if (faltandoCount == 0) "🎉 Todas as permissões liberadas!"
+                else "Permissões ($faltandoCount faltando)"
+            )
+            .setItems(opcoes) { _, which -> abrirPermissaoPorIndice(which) }
+
+        if (faltandoCount > 0) {
+            builder.setPositiveButton("🚀 Ir para a próxima que falta") { _, _ ->
+                testarELevarParaProximaPermissao()
+            }
+        } else {
+            builder.setPositiveButton("OK", null)
+        }
+        builder.setNegativeButton("Fechar", null).show()
     }
 }

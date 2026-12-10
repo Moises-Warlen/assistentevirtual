@@ -625,8 +625,9 @@
     }
 
     if (state.modoEstado === 'listening') {
-      if (window.AuraNativa?.pararFalaNativa && !SpeechRecognitionAPI) {
+      if (window.AuraNativa?.pararFalaNativa) {
         window.AuraNativa.pararFalaNativa();
+        return;
       }
       pararEscutaConversa();
       return;
@@ -634,7 +635,7 @@
 
     if (state.enviando) return;
 
-    if (!SpeechRecognitionAPI && window.AuraNativa?.iniciarFalaNativa) {
+    if (window.AuraNativa?.iniciarFalaNativa) {
       definirEstadoVisual('listening', 'Pode falar, estou ouvindo...');
       definirExpressao('focado');
       elUserTranscript.classList.remove('hidden');
@@ -763,6 +764,13 @@
     if (!ligar) {
       pausarEscutaAmbienteTemporariamente();
       definirEstadoVisual('idle');
+      return;
+    }
+
+    if (window.AuraNativa && !window.isSecureContext) {
+      state.escutaAmbiente = false;
+      btnAmbient.classList.remove('active');
+      mostrarToast('Use o botão 🎙️ Falar no topo ou o microfone abaixo!', 'memoria');
       return;
     }
 
@@ -923,8 +931,12 @@
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      mostrarToast('Câmera exige HTTPS no Android.', 'lembrete');
-      elBannerHttps.classList.remove('hidden');
+      if (window.AuraNativa?.tirarFotoNativa) {
+        window.AuraNativa.tirarFotoNativa();
+        return;
+      }
+      mostrarToast('Câmera exige HTTPS no Chrome.', 'lembrete');
+      if (!window.AuraNativa) elBannerHttps.classList.remove('hidden');
       return;
     }
 
@@ -1839,6 +1851,10 @@
   }
 
   $('btnPermNotif').addEventListener('click', async () => {
+    if (window.AuraNativa?.testarPermissoesAutomatico) {
+      window.AuraNativa.testarPermissoesAutomatico();
+      return;
+    }
     if (window.AuraNativa?.abrirPermissoes) {
       window.AuraNativa.abrirPermissoes();
       return;
@@ -2017,6 +2033,16 @@
     }
   };
 
+  window.auraReceberFotoNativa = (dataUrl) => {
+    if (!dataUrl) return;
+    desbloquearAudio();
+    enviarInteracao({
+      texto: 'Olha essa foto que tirei com a câmera do celular e me diga o que vê ou como pode ajudar.',
+      imagemBase64: dataUrl,
+      imagemMime: 'image/jpeg',
+    });
+  };
+
   $('btnConectarGoogle')?.addEventListener('click', async () => {
     if (state.dados?.googleStatus && !state.dados.googleStatus.credenciaisConfiguradas) {
       mostrarToast('Configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no .env ou Render.', 'lembrete');
@@ -2139,7 +2165,8 @@
     }
 
     if (window.AuraNativa && $('statusPush')) {
-      $('statusPush').textContent = '✅ Alertas nativos ativos pelo app Android (alarmes e notificações funcionam em segundo plano).';
+      $('statusPush').textContent = '✅ Alertas nativos ativos. Toque para testar se falta alguma permissão.';
+      $('btnPermNotif').textContent = 'Testar Permissões';
     }
 
     if ('serviceWorker' in navigator && window.isSecureContext) {
