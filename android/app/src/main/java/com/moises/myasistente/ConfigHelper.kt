@@ -12,14 +12,18 @@ object ConfigHelper {
     private const val DEFAULT_URL = "http://192.168.0.11:3456"
 
     fun salvarUrlCompleta(context: Context, rawUrl: String) {
+        salvarUrlEToken(context, rawUrl, "")
+    }
+
+    fun salvarUrlEToken(context: Context, rawUrl: String, rawTokenManual: String = "") {
         val limpa = rawUrl.trim().trimEnd('/')
         var base = limpa
-        var token = ""
+        var token = rawTokenManual.trim()
         try {
             val uri = Uri.parse(limpa)
             val t = uri.getQueryParameter("token")
             if (!t.isNullOrBlank()) {
-                token = t
+                token = t.trim()
                 base = "${uri.scheme}://${uri.authority}"
             }
         } catch (_: Exception) {

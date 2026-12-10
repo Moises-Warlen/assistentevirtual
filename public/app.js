@@ -1148,13 +1148,23 @@
   setInterval(verificarLembretesLocaisAgora, 5000);
 
   async function solicitarWakeLock(ligar) {
+    if (window.AuraNativa?.definirTelaLigada) {
+      try {
+        window.AuraNativa.definirTelaLigada(Boolean(ligar));
+        $('cfgWakeLock').checked = Boolean(ligar);
+      } catch {
+        // ignora
+      }
+    }
     if (!('wakeLock' in navigator)) return;
     try {
       if (ligar && !state.wakeLock) {
         state.wakeLock = await navigator.wakeLock.request('screen');
         state.wakeLock.addEventListener('release', () => {
           state.wakeLock = null;
-          $('cfgWakeLock').checked = false;
+          if (!window.AuraNativa?.definirTelaLigada) {
+            $('cfgWakeLock').checked = false;
+          }
         });
         $('cfgWakeLock').checked = true;
       } else if (!ligar && state.wakeLock) {
@@ -1829,6 +1839,10 @@
   }
 
   $('btnPermNotif').addEventListener('click', async () => {
+    if (window.AuraNativa?.abrirPermissoes) {
+      window.AuraNativa.abrirPermissoes();
+      return;
+    }
     if (!('Notification' in window)) {
       mostrarToast('Notificações não suportadas aqui.', 'lembrete');
       return;
@@ -1843,6 +1857,15 @@
   });
 
   $('btnTestarPush').addEventListener('click', async () => {
+    if (window.AuraNativa?.testarAlertaNativo) {
+      window.AuraNativa.testarAlertaNativo();
+      exibirAlarmeLembrete(
+        { id: 'teste_nativo', titulo: 'Teste de Alarme e Notificação', observacao: 'Alertas funcionando no Android!' },
+        'Teste de alerta funcionando perfeitamente!'
+      );
+      mostrarToast('🔔 Notificação e alarme nativo disparados!', 'memoria');
+      return;
+    }
     try {
       let r = await api('/api/push/testar', { method: 'POST' });
       if (r.inscritos === 0 && 'Notification' in window && Notification.permission === 'granted') {
@@ -2111,8 +2134,12 @@
       $('webhookSmsUrl').textContent = `${window.location.origin}/api/sms-android${qsToken}`;
     }
 
-    if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    if (!window.AuraNativa && !window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       elBannerHttps.classList.remove('hidden');
+    }
+
+    if (window.AuraNativa && $('statusPush')) {
+      $('statusPush').textContent = '✅ Alertas nativos ativos pelo app Android (alarmes e notificações funcionam em segundo plano).';
     }
 
     if ('serviceWorker' in navigator && window.isSecureContext) {
@@ -2140,7 +2167,33 @@
       conectarEventosTempoReal();
     } catch (erro) {
       definirEstadoVisual('idle', 'Desconectado do servidor');
-      elAssistantSpeech.textContent = `Não consegui conectar ao servidor: ${erro.message}`;
+      if ($('statusWhatsApp')) $('statusWhatsApp').textContent = 'Aguardando conexão com token.';
+      if ($('statusGoogle')) $('statusGoogle').textContent = 'Aguardando conexão com token.';
+      if (/token/i.test(erro.message)) {
+        elAssistantSpeech.textContent = window.AuraNativa?.abrirConfigServidor
+          ? 'Faltou o Token de acesso! Toque aqui ou em 🌐 SERVIDOR no topo para colar o token.'
+          : `Token inválido ou ausente (${erro.message}). Toque aqui para colar o token.`;
+        elAssistantSpeech.style.cursor = 'pointer';
+        elAssistantSpeech.onclick = () => {
+          if (window.AuraNativa?.abrirConfigServidor) {
+            window.AuraNativa.abrirConfigServidor();
+            return;
+          }
+          const entrada = window.prompt('Cole o Token de acesso (ou o link completo com ?token=...):');
+          if (!entrada) return;
+          let tk = entrada.trim();
+          try {
+            const u = new URL(tk);
+            if (u.searchParams.get('token')) tk = u.searchParams.get('token');
+          } catch {
+            // já é só o token
+          }
+          localStorage.setItem('assistente_token', tk);
+          window.location.reload();
+        };
+      } else {
+        elAssistantSpeech.textContent = `Não consegui conectar ao servidor: ${erro.message}`;
+      }
     }
   }
 

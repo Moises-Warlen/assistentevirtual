@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
@@ -18,6 +20,7 @@ import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -26,9 +29,11 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.text.Normalizer
@@ -274,6 +279,32 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun pararFalaNativa() {
             runOnUiThread { encerrarReconhecimentoFalaNoApp(notificarCancelado = true) }
+        }
+
+        @JavascriptInterface
+        fun definirTelaLigada(ligar: Boolean) {
+            runOnUiThread {
+                if (ligar) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun abrirPermissoes() {
+            runOnUiThread { abrirMenuPermissoes() }
+        }
+
+        @JavascriptInterface
+        fun abrirConfigServidor() {
+            runOnUiThread { abrirConfiguracaoServidor() }
+        }
+
+        @JavascriptInterface
+        fun testarAlertaNativo() {
+            runOnUiThread { dispararNotificacaoTesteNativa() }
         }
 
         @JavascriptInterface
@@ -526,16 +557,56 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, intent)
     }
 
-    private fun abrirConfiguracaoServidor() {
-        val input = EditText(this).apply {
-            setText(ConfigHelper.obterUrlWebView(this@MainActivity))
-            hint = "https://...onrender.com/?token=... ou https://...trycloudflare.com/?token=..."
+    private fun dispararNotificacaoTesteNativa() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val chId = "aura_alertas_teste"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(chId, "Alertas e Lembretes", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(ch)
         }
+        val nome = ConfigHelper.obterNomeAssistente(this)
+        val notif = NotificationCompat.Builder(this, chId)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("🔔 Teste de Alarme — $nome")
+            .setContentText("Alertas em segundo plano funcionando perfeitamente no seu Android!")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(1009, notif)
+    }
+
+    private fun abrirConfiguracaoServidor() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(42, 24, 42, 8)
+        }
+        val lblUrl = TextView(this).apply {
+            text = "Endereço (URL do servidor ou nuvem):"
+            textSize = 13f
+        }
+        val inputUrl = EditText(this).apply {
+            setText(ConfigHelper.obterBaseUrl(this@MainActivity))
+            hint = "http://192.168.0.11:3456 ou https://..."
+        }
+        val lblToken = TextView(this).apply {
+            text = "Token de acesso (veja no terminal do PC ou ?token=...):"
+            textSize = 13f
+            setPadding(0, 18, 0, 0)
+        }
+        val inputToken = EditText(this).apply {
+            setText(ConfigHelper.obterToken(this@MainActivity))
+            hint = "Ex: bb05ceb55c4c..."
+        }
+        container.addView(lblUrl)
+        container.addView(inputUrl)
+        container.addView(lblToken)
+        container.addView(inputToken)
+
         AlertDialog.Builder(this)
-            .setTitle("Endereço do servidor Aura")
-            .setView(input)
-            .setPositiveButton("Salvar") { _, _ ->
-                ConfigHelper.salvarUrlCompleta(this, input.text.toString())
+            .setTitle("Conectar ao servidor")
+            .setView(container)
+            .setPositiveButton("Salvar e Conectar") { _, _ ->
+                ConfigHelper.salvarUrlEToken(this, inputUrl.text.toString(), inputToken.text.toString())
                 paginaCarregada = false
                 webView.loadUrl(ConfigHelper.obterUrlWebView(this))
                 iniciarServicoSegundoPlano()
