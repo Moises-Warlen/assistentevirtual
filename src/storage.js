@@ -775,6 +775,9 @@ export class RepositorioAssistente {
     return {
       config: {
         nomeAssistente: this.config.nomeAssistente,
+        personalidade: this.config.personalidade,
+        corTema: this.config.corTema,
+        modeloGemini: this.config.modeloGemini,
         vozNatural: this.config.vozNatural,
         vozPreferida: this.config.vozPreferida,
         velocidadeVoz: this.config.velocidadeVoz,

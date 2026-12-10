@@ -569,10 +569,14 @@
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       state.audioChunks = [];
-      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
-      const recorder = new MediaRecorder(stream, { mimeType: mime });
+      let mime = '';
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
+        else if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+        else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+      }
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      mime = recorder.mimeType || mime || 'audio/webm';
       state.mediaRecorder = recorder;
       state.gravandoFallback = true;
 
@@ -621,11 +625,23 @@
     }
 
     if (state.modoEstado === 'listening') {
+      if (window.AuraNativa?.pararFalaNativa && !SpeechRecognitionAPI) {
+        window.AuraNativa.pararFalaNativa();
+      }
       pararEscutaConversa();
       return;
     }
 
     if (state.enviando) return;
+
+    if (!SpeechRecognitionAPI && window.AuraNativa?.iniciarFalaNativa) {
+      definirEstadoVisual('listening', 'Pode falar, estou ouvindo...');
+      definirExpressao('focado');
+      elUserTranscript.classList.remove('hidden');
+      elUserTranscript.textContent = 'Ouvindo...';
+      window.AuraNativa.iniciarFalaNativa();
+      return;
+    }
 
     if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       elBannerHttps.classList.remove('hidden');
@@ -1053,7 +1069,8 @@
     if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300]);
     tocarSomAlarme();
     mostrarToast(`⏰ AGORA: ${lembrete.titulo}`, 'lembrete');
-    notificarSistemaAndroid('⏰ Lembrete da Aura', lembrete.titulo || falaOpcional);
+    const nomeAss = state.dados?.config?.nomeAssistente || 'Aura';
+    notificarSistemaAndroid(`⏰ Lembrete (${nomeAss})`, lembrete.titulo || falaOpcional);
 
     const textoFala =
       falaOpcional ||
@@ -1107,8 +1124,7 @@
     });
   }
 
-  // Checagem local de backup a cada 5s caso SSE atrase ou reconecte no 4G
-  setInterval(() => {
+  function verificarLembretesLocaisAgora() {
     const lista = state.dados?.lembretes;
     if (!Array.isArray(lista)) return;
     const agoraMs = Date.now();
@@ -1119,7 +1135,10 @@
         exibirAlarmeLembrete(item);
       }
     }
-  }, 5000);
+  }
+
+  // Checagem local de backup a cada 5s caso SSE atrase ou reconecte no 4G
+  setInterval(verificarLembretesLocaisAgora, 5000);
 
   async function solicitarWakeLock(ligar) {
     if (!('wakeLock' in navigator)) return;
@@ -1201,6 +1220,8 @@
 
     if (Array.isArray(estado.alertasPendentes) && estado.alertasPendentes.length > 0) {
       exibirAlarmeLembrete(estado.alertasPendentes[0]);
+    } else {
+      verificarLembretesLocaisAgora();
     }
 
     const gStatus = estado.googleStatus;
@@ -1365,7 +1386,7 @@
 
     if (!entries.length) {
       container.innerHTML =
-        '<div class="empty-box">Ainda estou aprendendo sobre você. Converse naturalmente sobre sua rotina, trabalho, gostos e família que eu vou guardar aqui!</div>';
+        '<div class="empty-state">Ainda estou aprendendo sobre você. Converse naturalmente sobre sua rotina, trabalho, gostos e família que eu vou guardar aqui!</div>';
       return;
     }
 
@@ -1373,22 +1394,21 @@
       for (let idx = 0; idx < itens.length; idx++) {
         const fato = itens[idx];
         const card = document.createElement('div');
-        card.className = 'card-item';
+        card.className = 'item-card';
 
         const main = document.createElement('div');
-        main.className = 'card-main';
-        const badge = document.createElement('div');
-        badge.className = 'muted';
-        badge.textContent = rotulo;
+        main.className = 'item-main';
         const txt = document.createElement('div');
-        txt.className = 'card-title';
-        txt.style.marginTop = '2px';
+        txt.className = 'item-title';
         txt.textContent = fato;
-        main.append(badge, txt);
+        const badge = document.createElement('div');
+        badge.className = 'item-meta';
+        badge.textContent = rotulo;
+        main.append(txt, badge);
 
         const btnDel = document.createElement('button');
-        btnDel.className = 'icon-btn';
-        btnDel.textContent = '🗑';
+        btnDel.className = 'mini-action';
+        btnDel.textContent = '🗑️';
         btnDel.title = 'Remover aprendizado';
         btnDel.onclick = async () => {
           const resp = await api(`/api/perfil/${encodeURIComponent(cat)}/${idx}`, { method: 'DELETE' });
@@ -1949,6 +1969,19 @@
       return;
     }
     enviarInteracao({ texto: limpo });
+  };
+
+  window.auraEstadoEscutaNativa = (ativo, textoParcial = '') => {
+    if (ativo) {
+      definirEstadoVisual('listening', 'Pode falar, estou ouvindo...');
+      definirExpressao('focado');
+      elUserTranscript.classList.remove('hidden');
+      elUserTranscript.textContent = textoParcial ? `"${textoParcial}"` : 'Ouvindo...';
+    } else {
+      definirEstadoVisual(state.escutaAmbiente ? 'ambient' : 'idle');
+      definirExpressao('neutro');
+      if (textoParcial) mostrarToast(textoParcial, 'lembrete');
+    }
   };
 
   $('btnConectarGoogle')?.addEventListener('click', async () => {

@@ -15,6 +15,9 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -34,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var btnWake: Button
     private var comandoPendente: String? = null
+    private var falaRecognizer: SpeechRecognizer? = null
 
     inner class AndroidBridge {
         @JavascriptInterface
@@ -262,6 +266,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun iniciarFalaNativa() {
+            runOnUiThread { começarReconhecimentoFalaNoApp() }
+        }
+
+        @JavascriptInterface
+        fun pararFalaNativa() {
+            runOnUiThread { encerrarReconhecimentoFalaNoApp(notificarCancelado = true) }
+        }
+
+        @JavascriptInterface
         fun obterStatus(): String {
             return JSONObject().apply {
                 put("nativo", true)
@@ -404,11 +418,113 @@ class MainActivity : AppCompatActivity() {
             action = AuraBackgroundService.ACTION_TOGGLE_WAKE
         }
         ContextCompat.startForegroundService(this, intent)
+        val nome = ConfigHelper.obterNomeAssistente(this)
         Toast.makeText(
             this,
-            if (novoEstado) "Escuta 'Oi Aura' em segundo plano ativada!" else "Escuta em segundo plano desligada.",
+            if (novoEstado) "Escuta '$nome' em segundo plano ativada!" else "Escuta em segundo plano desligada.",
             Toast.LENGTH_SHORT
         ).show()
+    }
+
+    private fun começarReconhecimentoFalaNoApp() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pedirPermissoesBasicas()
+            atualizarEstadoEscutaWebView(false, "Permita o microfone para conversar por voz.")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            atualizarEstadoEscutaWebView(false, "Reconhecimento de voz não disponível neste aparelho.")
+            return
+        }
+
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
+                action = AuraBackgroundService.ACTION_PAUSE_WAKE
+            })
+        } catch (_: Exception) {
+        }
+
+        webView.postDelayed({
+            try {
+                falaRecognizer?.destroy()
+                val sr = SpeechRecognizer.createSpeechRecognizer(this)
+                falaRecognizer = sr
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {}
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+                    override fun onEndOfSpeech() {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val txt = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                        if (txt.isNotBlank()) atualizarEstadoEscutaWebView(true, txt)
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        val txt = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+                        encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                        if (txt.isNotBlank()) {
+                            atualizarEstadoEscutaWebView(false, "")
+                            entregarComandoAoWebView(txt)
+                        } else {
+                            atualizarEstadoEscutaWebView(false, "Não entendi o que você disse.")
+                        }
+                    }
+
+                    override fun onError(error: Int) {
+                        encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                        val msg = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) "" else "Não consegui ouvir agora."
+                        atualizarEstadoEscutaWebView(false, msg)
+                    }
+                })
+
+                val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                }
+                sr.startListening(recIntent)
+            } catch (_: Exception) {
+                encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
+                atualizarEstadoEscutaWebView(false, "Erro ao abrir o microfone.")
+            }
+        }, 200L)
+    }
+
+    private fun encerrarReconhecimentoFalaNoApp(notificarCancelado: Boolean) {
+        try {
+            falaRecognizer?.destroy()
+        } catch (_: Exception) {
+        }
+        falaRecognizer = null
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
+                action = AuraBackgroundService.ACTION_RESUME_WAKE
+            })
+        } catch (_: Exception) {
+        }
+        if (notificarCancelado) {
+            atualizarEstadoEscutaWebView(false, "")
+        }
+    }
+
+    private fun atualizarEstadoEscutaWebView(ativo: Boolean, texto: String) {
+        val quoted = JSONObject.quote(texto)
+        webView.post {
+            webView.evaluateJavascript("window.auraEstadoEscutaNativa && window.auraEstadoEscutaNativa($ativo, $quoted);", null)
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            falaRecognizer?.destroy()
+        } catch (_: Exception) {
+        }
+        falaRecognizer = null
+        super.onDestroy()
     }
 
     private fun pedirPermissoesBasicas() {

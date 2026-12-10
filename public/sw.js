@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aura-assistente-v4';
+const CACHE_NAME = 'aura-assistente-v5';
 const META_CACHE = 'aura-meta-v1';
 const ASSETS = ['/', '/index.html', '/styles.css', '/app.js', '/manifest.webmanifest', '/icon.svg'];
 

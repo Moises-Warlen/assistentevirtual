@@ -31,7 +31,10 @@ class AuraBackgroundService : Service() {
     companion object {
         const val ACTION_TOGGLE_WAKE = "com.moises.myasistente.TOGGLE_WAKE"
         const val ACTION_UPDATE_NAME = "com.moises.myasistente.UPDATE_NAME"
+        const val ACTION_PAUSE_WAKE = "com.moises.myasistente.PAUSE_WAKE"
+        const val ACTION_RESUME_WAKE = "com.moises.myasistente.RESUME_WAKE"
         const val EXTRA_COMANDO_VOZ = "extra_comando_voz"
+        @Volatile var pausadoParaApp = false
     }
 
     private var scheduler: ScheduledExecutorService? = null
@@ -53,10 +56,23 @@ class AuraBackgroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TOGGLE_WAKE || intent?.action == ACTION_UPDATE_NAME) {
-            atualizarEstadoWakeWord()
-        } else if (!escutandoWakeWord && ConfigHelper.isWakeWordAtivo(this)) {
-            atualizarEstadoWakeWord()
+        when (intent?.action) {
+            ACTION_PAUSE_WAKE -> {
+                pausadoParaApp = true
+                pararWakeWord()
+            }
+            ACTION_RESUME_WAKE -> {
+                pausadoParaApp = false
+                atualizarEstadoWakeWord()
+            }
+            ACTION_TOGGLE_WAKE, ACTION_UPDATE_NAME -> {
+                atualizarEstadoWakeWord()
+            }
+            else -> {
+                if (!pausadoParaApp && !escutandoWakeWord && ConfigHelper.isWakeWordAtivo(this)) {
+                    atualizarEstadoWakeWord()
+                }
+            }
         }
         return START_STICKY
     }
@@ -106,7 +122,7 @@ class AuraBackgroundService : Service() {
 
     private fun atualizarEstadoWakeWord() {
         iniciarNotificacaoPersistente()
-        if (ConfigHelper.isWakeWordAtivo(this)) {
+        if (!pausadoParaApp && ConfigHelper.isWakeWordAtivo(this)) {
             iniciarWakeWordLoop()
         } else {
             pararWakeWord()
