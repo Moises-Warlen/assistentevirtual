@@ -18,10 +18,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.telecom.TelecomManager
 import android.util.Base64
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -127,14 +129,72 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun ligar(numero: String): Boolean {
-            val limpo = numero.replace(Regex("[^\\d+]"), "")
-            if (limpo.isBlank()) return false
-            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$limpo")).apply {
+        fun ligar(alvo: String): Boolean {
+            var limpo = alvo.replace(Regex("[^\\d+]"), "")
+            if (limpo.length < 7) {
+                val encontrado = buscarNumeroContato(alvo)
+                if (!encontrado.isNullOrBlank()) {
+                    limpo = encontrado
+                }
+            }
+            if (limpo.isBlank()) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Não achei o número de \"$alvo\" nos contatos.", Toast.LENGTH_SHORT).show()
+                }
+                return false
+            }
+            val temCall = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+            val acao = if (temCall) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val intent = Intent(acao, Uri.parse("tel:$limpo")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
-            return true
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun atenderLigacao(): Boolean {
+            try {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+                    val tm = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                    @Suppress("DEPRECATION")
+                    tm.acceptRingingCall()
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+            val svc = AuraAccessibilityService.instance
+            if (svc != null) {
+                if (svc.clicarPorTexto("Atender") || svc.clicarPorTexto("Aceitar") || svc.clicarPorTexto("Responder")) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        @JavascriptInterface
+        fun desligarLigacao(): Boolean {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+                ) {
+                    val tm = getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+                    @Suppress("DEPRECATION")
+                    if (tm.endCall()) return true
+                }
+            } catch (_: Exception) {
+            }
+            val svc = AuraAccessibilityService.instance
+            if (svc != null) {
+                if (svc.clicarPorTexto("Recusar") || svc.clicarPorTexto("Desligar") || svc.clicarPorTexto("Encerrar")) {
+                    return true
+                }
+            }
+            return false
         }
 
         @JavascriptInterface
@@ -363,6 +423,44 @@ class MainActivity : AppCompatActivity() {
                 .lowercase()
                 .trim()
         }
+
+        private fun buscarNumeroContato(nomeBuscado: String): String? {
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                return null
+            }
+            val alvoNorm = normalizar(nomeBuscado)
+            if (alvoNorm.isBlank()) return null
+            return try {
+                val cursor = contentResolver.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                    ),
+                    null,
+                    null,
+                    null
+                ) ?: return null
+
+                var numeroParcial: String? = null
+                cursor.use { c ->
+                    val idxNome = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val idxNum = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    while (c.moveToNext()) {
+                        val nome = if (idxNome >= 0) normalizar(c.getString(idxNome) ?: "") else ""
+                        val num = if (idxNum >= 0) (c.getString(idxNum) ?: "").replace(Regex("[^\\d+]"), "") else ""
+                        if (num.length < 7) continue
+                        if (nome == alvoNorm) return num
+                        if (numeroParcial == null && (nome.contains(alvoNorm) || alvoNorm.contains(nome))) {
+                            numeroParcial = num
+                        }
+                    }
+                }
+                numeroParcial
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -572,7 +670,11 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
             Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_SMS
+            Manifest.permission.READ_SMS,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_PHONE_STATE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -660,7 +762,11 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
             Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.READ_SMS
+            Manifest.permission.READ_SMS,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_PHONE_STATE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)

@@ -129,6 +129,8 @@ export const SCHEMA_ASSISTENTE = {
               'abrir_app',
               'abrir_whatsapp',
               'ligar',
+              'atender_ligacao',
+              'desligar_ligacao',
               'pesquisar_google',
               'tocar_youtube',
               'navegar_maps',
@@ -506,11 +508,11 @@ export async function conversarComAssistente({
     `3. AGENDAMENTO PRECISO: Quando o Moisés pedir lembrete, alarme ou compromisso (ou responder apenas um horário/detalhe a uma pergunta sua da conversa recente, como "15:28" ou "daqui a 10 minutos"), SEMPRE crie o item em "novosLembretes" calculando "dataHoraISO" com precisão a partir de ${contexto.tempo.isoLocal} (fuso ${contexto.tempo.fuso}). Se ele quiser remarcar algo existente, use "editarLembretes".`,
     '4. MEMÓRIA E CORREÇÕES: Quando ele contar onde guardou algo, um hábito ou preferência (nunca senhas/CPF/cartão), salve em "novasMemorias". Se ele corrigir um dado já salvo em MEMÓRIAS PESSOAIS SALVAS, use "atualizarMemorias" com o ID exato em vez de duplicar.',
     '5. CONCLUSÃO: Quando ele disser que já fez algo listado em LEMBRETES PENDENTES, coloque o ID exato em "concluirLembretesIds".',
-    '6. CONTROLAR TUDO NO CELULAR ("acoesCelular"): Quando pedir para abrir app ("abrir_app"), mandar WhatsApp ("abrir_whatsapp"), ligar ("ligar"), buscar no Google ("pesquisar_google"), tocar música/vídeo no YouTube ("tocar_youtube"), traçar rota no GPS/Maps ("navegar_maps"), criar alarme ("definir_alarme"), timer/contagem regressiva ("definir_timer" com "segundos"), enviar SMS ("enviar_sms"), ligar/desligar lanterna ("lanterna" com alvo "ligar"/"desligar"), ou controlar a tela/sistema ("controle_sistema" com alvo "voltar", "home", "recentes", "notificacoes", "rolar_baixo", "rolar_cima", "bloquear_tela", "ler_tela" ou "clicar_texto" com "mensagem"), preencha "acoesCelular".',
+    '6. CONTROLAR TUDO NO CELULAR ("acoesCelular"): Quando pedir para abrir app ("abrir_app"), mandar WhatsApp ("abrir_whatsapp"), ligar para número ou nome do contato ("ligar"), atender chamada ("atender_ligacao"), desligar/recusar chamada ("desligar_ligacao"), buscar no Google ("pesquisar_google"), tocar música/vídeo no YouTube ("tocar_youtube"), traçar rota no GPS/Maps ("navegar_maps"), criar alarme ("definir_alarme"), timer/contagem regressiva ("definir_timer" com "segundos"), enviar SMS ("enviar_sms"), ligar/desligar lanterna ("lanterna" com alvo "ligar"/"desligar"), ou controlar a tela/sistema ("controle_sistema" com alvo "voltar", "home", "recentes", "notificacoes", "rolar_baixo", "rolar_cima", "bloquear_tela", "ler_tela" ou "clicar_texto" com "mensagem"), preencha "acoesCelular".',
     googleConectado
       ? '7. CONTA GOOGLE CONECTADA (Agenda, Gmail, Drive): Você TEM acesso real! Pode ler eventos/e-mails/arquivos acima, criar eventos em "acoesGoogle.criarEventoAgenda", enviar e-mail em "acoesGoogle.enviarEmail", ou preencher "buscarEmailQuery" / "buscarDriveQuery" para consultar algo específico.'
       : '7. CONTA GOOGLE NÃO CONECTADA: Se ele pedir para ler e-mails do Gmail, Google Agenda ou Google Drive e não houver dados acima, explique brevemente que basta conectar a conta Google na aba Ajustes (e para buscas gerais na internet, use "acoesGoogle.pesquisarWebQuery").',
-    '8. CÂMERA E WHATSAPP/SMS: Se receber imagem, responda ao que está vendo. Sobre WhatsApp/SMS, use os dados listados em NOTIFICAÇÕES RECEBIDAS, SMS RECEBIDOS ou BOT DE WHATSAPP acima.',
+    '8. CÂMERA E WHATSAPP/SMS: Se receber imagem, responda ao que está vendo. Sobre WhatsApp/SMS, responda com base em NOTIFICAÇÕES RECEBIDAS DO ANDROID, SMS RECEBIDOS e BOT DE WHATSAPP acima; se ainda estiver vazio, explique que precisa liberar "Ler notificações" em Permissões ou abrir o WhatsApp para ler a tela.',
     '',
     contexto.texto,
   ].join('\n');

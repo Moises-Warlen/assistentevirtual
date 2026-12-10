@@ -696,3 +696,29 @@ test('fallback automatico quando modelo Gemini principal retorna 503 UNAVAILABLE
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('acoesCelular suportam ligar por nome de contato e atender/desligar ligacao', async () => {
+  const dir = criarDirTemp();
+  const repo = new RepositorioAssistente(dir);
+  const mockAi = criarMockGemini({
+    fala: 'Ligando para a Juliana agora.',
+    expressao: 'feliz',
+    acoesCelular: [
+      { tipo: 'ligar', alvo: 'Juliana' },
+      { tipo: 'atender_ligacao', alvo: 'chamada' },
+    ],
+  });
+
+  try {
+    const res = await conversarComAssistente({
+      repo,
+      texto: 'Liga para a Juliana',
+      clienteGemini: mockAi,
+    });
+    assert.equal(res.acoes.acoesCelular[0].tipo, 'ligar');
+    assert.equal(res.acoes.acoesCelular[0].alvo, 'Juliana');
+    assert.equal(res.acoes.acoesCelular[1].tipo, 'atender_ligacao');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

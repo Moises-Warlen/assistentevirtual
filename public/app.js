@@ -1947,6 +1947,19 @@
         } else {
           window.location.href = `tel:${alvo.replace(/[^\d+]/g, '')}`;
         }
+      } else if (tipo === 'atender_ligacao') {
+        if (nativa?.atenderLigacao) {
+          const ok = nativa.atenderLigacao();
+          mostrarToast(ok ? '📞 Atendendo ligação!' : 'Nenhuma chamada tocando ou falta permissão/acessibilidade.', ok ? 'memoria' : 'lembrete');
+        } else {
+          mostrarToast('📞 Atender ligação disponível no app .apk nativo.', 'lembrete');
+        }
+      } else if (tipo === 'desligar_ligacao') {
+        if (nativa?.desligarLigacao) {
+          nativa.desligarLigacao();
+        } else {
+          mostrarToast('📵 Desligar ligação disponível no app .apk nativo.', 'lembrete');
+        }
       } else if (tipo === 'pesquisar_google') {
         if (nativa?.pesquisarGoogle) {
           nativa.pesquisarGoogle(alvo);
