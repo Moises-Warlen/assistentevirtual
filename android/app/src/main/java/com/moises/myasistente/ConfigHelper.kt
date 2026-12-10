@@ -58,7 +58,7 @@ object ConfigHelper {
 
     fun isWakeWordAtivo(context: Context): Boolean {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_WAKE_WORD, false)
+            .getBoolean(KEY_WAKE_WORD, true)
     }
 
     fun salvarNomeAssistente(context: Context, nome: String) {

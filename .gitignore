@@ -3,6 +3,7 @@ node_modules/
 dados_assistente/
 sobre_mim.txt
 apk/
+android/app/src/main/assets/model-pt/
 *.keystore
 *.jks
 *.tmp

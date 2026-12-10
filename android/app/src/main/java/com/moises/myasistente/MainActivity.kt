@@ -483,26 +483,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         val btnServer = Button(this).apply {
-            text = "🌐 Servidor"
-            textSize = 12f
+            text = "🌐"
+            textSize = 13f
+            setPadding(8, 6, 8, 6)
             setOnClickListener { abrirConfiguracaoServidor() }
         }
 
-        btnWake = Button(this).apply {
+        val btnFalarTopo = Button(this).apply {
             text = "🎙️ Falar"
-            textSize = 12f
+            textSize = 11f
+            setPadding(8, 6, 8, 6)
             setOnClickListener { comecarReconhecimentoFalaNoApp() }
         }
 
+        btnWake = Button(this).apply {
+            textSize = 11f
+            setPadding(8, 6, 8, 6)
+            setOnClickListener { alternarEscuta24h() }
+        }
+        atualizarBotaoEscuta24h()
+
         val btnPermissoes = Button(this).apply {
-            text = "🔔 Permissões"
-            textSize = 12f
+            text = "🔔"
+            textSize = 13f
+            setPadding(8, 6, 8, 6)
             setOnClickListener { abrirMenuPermissoes() }
         }
 
-        barra.addView(btnServer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnServer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f))
+        barra.addView(btnFalarTopo, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f))
         barra.addView(btnWake, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f))
-        barra.addView(btnPermissoes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnPermissoes, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f))
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -576,6 +587,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun atualizarBotaoEscuta24h() {
+        val ativo = ConfigHelper.isWakeWordAtivo(this)
+        btnWake.text = if (ativo) "👂 24h: ON" else "👂 24h: OFF"
+    }
+
+    private fun alternarEscuta24h() {
+        val novoEstado = !ConfigHelper.isWakeWordAtivo(this)
+        ConfigHelper.salvarWakeWordAtivo(this, novoEstado)
+        atualizarBotaoEscuta24h()
+        val intent = Intent(this, AuraBackgroundService::class.java).apply {
+            action = AuraBackgroundService.ACTION_TOGGLE_WAKE
+        }
+        ContextCompat.startForegroundService(this, intent)
+        val nome = ConfigHelper.obterNomeAssistente(this)
+        Toast.makeText(
+            this,
+            if (novoEstado) "Escuta silenciosa para '$nome' ligada!" else "Escuta 24h desligada.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     private fun comecarReconhecimentoFalaNoApp() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pedirPermissoesBasicas()
@@ -588,7 +620,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         atualizarEstadoEscutaWebView(true, "")
-        webView.post {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
+                action = AuraBackgroundService.ACTION_PAUSE_WAKE
+            })
+        } catch (_: Exception) {
+        }
+
+        webView.postDelayed({
             try {
                 falaRecognizer?.destroy()
                 val sr = SpeechRecognizer.createSpeechRecognizer(this)
@@ -635,7 +674,7 @@ class MainActivity : AppCompatActivity() {
                 encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
                 atualizarEstadoEscutaWebView(false, "Erro ao abrir o microfone.")
             }
-        }
+        }, 220L)
     }
 
     private fun encerrarReconhecimentoFalaNoApp(notificarCancelado: Boolean) {
@@ -644,6 +683,12 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         falaRecognizer = null
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
+                action = AuraBackgroundService.ACTION_RESUME_WAKE
+            })
+        } catch (_: Exception) {
+        }
         if (notificarCancelado) {
             atualizarEstadoEscutaWebView(false, "")
         }
@@ -653,6 +698,18 @@ class MainActivity : AppCompatActivity() {
         val quoted = JSONObject.quote(texto)
         webView.post {
             webView.evaluateJavascript("window.auraEstadoEscutaNativa && window.auraEstadoEscutaNativa($ativo, $quoted);", null)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (falaRecognizer == null && ConfigHelper.isWakeWordAtivo(this)) {
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
+                    action = AuraBackgroundService.ACTION_RESUME_WAKE
+                })
+            } catch (_: Exception) {
+            }
         }
     }
 

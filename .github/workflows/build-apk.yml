@@ -21,6 +21,14 @@ jobs:
           gradle-version: '8.7'
       - name: Accept Android SDK Licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+      - name: Download Vosk Portuguese Wake-Word Model
+        run: |
+          curl -L --fail https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip -o /tmp/vosk-pt.zip
+          mkdir -p android/app/src/main/assets/model-pt /tmp/vosk-extract
+          unzip -q /tmp/vosk-pt.zip -d /tmp/vosk-extract
+          cp -r /tmp/vosk-extract/vosk-model-small-pt-0.3/. android/app/src/main/assets/model-pt/
+          [ -f android/app/src/main/assets/model-pt/uuid ] || echo "vosk-model-small-pt-0.3" > android/app/src/main/assets/model-pt/uuid
+          rm -rf /tmp/vosk-pt.zip /tmp/vosk-extract
       - name: Prepare Release Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
