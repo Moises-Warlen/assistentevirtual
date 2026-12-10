@@ -886,10 +886,17 @@
       }
     };
 
-    rec.onerror = () => {
+    rec.onerror = (ev) => {
       state.ambientRecognition = null;
+      state.errosEscutaAmbiente = (state.errosEscutaAmbiente || 0) + 1;
+      if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed' || state.errosEscutaAmbiente >= 4) {
+        state.errosEscutaAmbiente = 0;
+        alternarEscutaAmbiente(false);
+        mostrarToast('Escuta contínua pausada para evitar bipes no aparelho.', 'lembrete');
+        return;
+      }
       if (!despertou && state.escutaAmbiente && state.modoEstado !== 'speaking') {
-        setTimeout(() => iniciarCicloEscutaAmbiente(), 1500);
+        setTimeout(() => iniciarCicloEscutaAmbiente(), 2500);
       }
     };
 
@@ -1175,7 +1182,10 @@
   }
 
   function atualizarEstadoLocal(estado) {
-    state.dados = estado;
+    state.dados = {
+      ...estado,
+      googleStatus: estado?.googleStatus || state.dados?.googleStatus || null,
+    };
 
     const nome = estado?.config?.nomeAssistente || 'Aura';
     elName.textContent = nome;
@@ -1985,6 +1995,10 @@
   };
 
   $('btnConectarGoogle')?.addEventListener('click', async () => {
+    if (state.dados?.googleStatus && !state.dados.googleStatus.credenciaisConfiguradas) {
+      mostrarToast('Configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no .env ou Render.', 'lembrete');
+      return;
+    }
     try {
       const r = await api('/api/google/auth');
       if (r.url) {

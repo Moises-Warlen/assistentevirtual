@@ -302,6 +302,10 @@ export function criarServidorAssistente({
       }
 
       if (pathname === '/api/google/auth' && metodo === 'GET') {
+        if (!google.obterStatus().credenciaisConfiguradas) {
+          enviarJson(res, 400, { erro: 'Configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no .env ou na nuvem antes de conectar.' });
+          return;
+        }
         const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
         const redirectUriFallback = `${proto}://${req.headers.host}/api/google/callback`;
         const url = google.gerarUrlAutorizacao(redirectUriFallback);

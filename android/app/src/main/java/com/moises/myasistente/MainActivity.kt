@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var btnWake: Button
     private var comandoPendente: String? = null
+    private var paginaCarregada = false
     private var falaRecognizer: SpeechRecognizer? = null
 
     inner class AndroidBridge {
@@ -267,7 +268,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun iniciarFalaNativa() {
-            runOnUiThread { começarReconhecimentoFalaNoApp() }
+            runOnUiThread { comecarReconhecimentoFalaNoApp() }
         }
 
         @JavascriptInterface
@@ -319,10 +320,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnWake = Button(this).apply {
+            text = "🎙️ Falar"
             textSize = 12f
-            setOnClickListener { alternarWakeWord24h() }
+            setOnClickListener { comecarReconhecimentoFalaNoApp() }
         }
-        atualizarTextoBotaoWake()
 
         val btnPermissoes = Button(this).apply {
             text = "🔔 Permissões"
@@ -342,6 +343,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    paginaCarregada = true
                     comandoPendente?.let { cmd ->
                         comandoPendente = null
                         entregarComandoAoWebView(cmd)
@@ -395,7 +397,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun entregarComandoAoWebView(cmd: String) {
-        if (!::webView.isInitialized) {
+        if (!::webView.isInitialized || !paginaCarregada) {
             comandoPendente = cmd
             return
         }
@@ -405,28 +407,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun atualizarTextoBotaoWake() {
-        val ativo = ConfigHelper.isWakeWordAtivo(this)
-        btnWake.text = if (ativo) "🎙️ Escuta 24h: ON" else "🎙️ Escuta 24h: OFF"
-    }
-
-    private fun alternarWakeWord24h() {
-        val novoEstado = !ConfigHelper.isWakeWordAtivo(this)
-        ConfigHelper.salvarWakeWordAtivo(this, novoEstado)
-        atualizarTextoBotaoWake()
-        val intent = Intent(this, AuraBackgroundService::class.java).apply {
-            action = AuraBackgroundService.ACTION_TOGGLE_WAKE
-        }
-        ContextCompat.startForegroundService(this, intent)
-        val nome = ConfigHelper.obterNomeAssistente(this)
-        Toast.makeText(
-            this,
-            if (novoEstado) "Escuta '$nome' em segundo plano ativada!" else "Escuta em segundo plano desligada.",
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
-    private fun começarReconhecimentoFalaNoApp() {
+    private fun comecarReconhecimentoFalaNoApp() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pedirPermissoesBasicas()
             atualizarEstadoEscutaWebView(false, "Permita o microfone para conversar por voz.")
@@ -437,14 +418,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        try {
-            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
-                action = AuraBackgroundService.ACTION_PAUSE_WAKE
-            })
-        } catch (_: Exception) {
-        }
-
-        webView.postDelayed({
+        atualizarEstadoEscutaWebView(true, "")
+        webView.post {
             try {
                 falaRecognizer?.destroy()
                 val sr = SpeechRecognizer.createSpeechRecognizer(this)
@@ -491,7 +466,7 @@ class MainActivity : AppCompatActivity() {
                 encerrarReconhecimentoFalaNoApp(notificarCancelado = false)
                 atualizarEstadoEscutaWebView(false, "Erro ao abrir o microfone.")
             }
-        }, 200L)
+        }
     }
 
     private fun encerrarReconhecimentoFalaNoApp(notificarCancelado: Boolean) {
@@ -500,12 +475,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         falaRecognizer = null
-        try {
-            ContextCompat.startForegroundService(this, Intent(this, AuraBackgroundService::class.java).apply {
-                action = AuraBackgroundService.ACTION_RESUME_WAKE
-            })
-        } catch (_: Exception) {
-        }
         if (notificarCancelado) {
             atualizarEstadoEscutaWebView(false, "")
         }
@@ -567,6 +536,7 @@ class MainActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton("Salvar") { _, _ ->
                 ConfigHelper.salvarUrlCompleta(this, input.text.toString())
+                paginaCarregada = false
                 webView.loadUrl(ConfigHelper.obterUrlWebView(this))
                 iniciarServicoSegundoPlano()
             }
