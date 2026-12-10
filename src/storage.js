@@ -69,6 +69,9 @@ export class RepositorioAssistente {
     this.perfilAprendido = criarPerfilVazio();
     this.config = {
       nomeAssistente: 'Aura',
+      personalidade: 'amigavel',
+      corTema: 'azul',
+      modeloGemini: 'gemini-3.5-flash-lite',
       vozNatural: 'pt-BR-FranciscaNeural',
       vozPreferida: '',
       velocidadeVoz: 1.05,
@@ -162,6 +165,15 @@ export class RepositorioAssistente {
     const permitido = {};
     if (typeof parcial.nomeAssistente === 'string' && parcial.nomeAssistente.trim()) {
       permitido.nomeAssistente = parcial.nomeAssistente.trim().slice(0, 32);
+    }
+    if (['amigavel', 'profissional', 'divertido', 'carinhoso'].includes(parcial.personalidade)) {
+      permitido.personalidade = parcial.personalidade;
+    }
+    if (['azul', 'roxo', 'verde', 'dourado', 'rosa'].includes(parcial.corTema)) {
+      permitido.corTema = parcial.corTema;
+    }
+    if (['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'].includes(parcial.modeloGemini)) {
+      permitido.modeloGemini = parcial.modeloGemini;
     }
     if (typeof parcial.vozNatural === 'string') {
       permitido.vozNatural = parcial.vozNatural.trim().slice(0, 80);
@@ -617,6 +629,9 @@ export class RepositorioAssistente {
       diario: this.diario,
       config: {
         nomeAssistente: this.config.nomeAssistente,
+        personalidade: this.config.personalidade,
+        corTema: this.config.corTema,
+        modeloGemini: this.config.modeloGemini,
         vozNatural: this.config.vozNatural,
         velocidadeVoz: this.config.velocidadeVoz,
       },

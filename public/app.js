@@ -1162,6 +1162,19 @@
     elName.textContent = nome;
     document.title = `${nome} — Assistente Pessoal`;
     $('cfgNome').value = nome;
+    if (window.AuraNativa?.definirNomeAssistente) {
+      try {
+        window.AuraNativa.definirNomeAssistente(nome);
+      } catch {
+        // ignora
+      }
+    }
+
+    const tema = estado?.config?.corTema || 'azul';
+    elApp.dataset.tema = tema;
+    if ($('cfgCorTema')) $('cfgCorTema').value = tema;
+    if ($('cfgPersonalidade')) $('cfgPersonalidade').value = estado?.config?.personalidade || 'amigavel';
+    if ($('cfgModeloGemini')) $('cfgModeloGemini').value = estado?.config?.modeloGemini || 'gemini-3.5-flash-lite';
 
     const vozNat = estado?.config?.vozNatural || 'pt-BR-FranciscaNeural';
     $('cfgVozNatural').value = vozNat;
@@ -1656,7 +1669,36 @@
     const nome = $('cfgNome').value.trim();
     if (!nome) return;
     await api('/api/config', { method: 'PATCH', body: JSON.stringify({ nomeAssistente: nome }) });
-    mostrarToast(`Nome alterado para ${nome}!`, 'memoria');
+    if (window.AuraNativa?.definirNomeAssistente) {
+      try {
+        window.AuraNativa.definirNomeAssistente(nome);
+      } catch {
+        // ignora
+      }
+    }
+    mostrarToast(`Nome alterado para ${nome}! Agora você pode chamar por "${nome}".`, 'memoria');
+  });
+
+  $('cfgPersonalidade')?.addEventListener('change', async (ev) => {
+    await api('/api/config', { method: 'PATCH', body: JSON.stringify({ personalidade: ev.target.value }) });
+    mostrarToast('Personalidade atualizada!', 'memoria');
+  });
+
+  $('cfgCorTema')?.addEventListener('change', async (ev) => {
+    const corTema = ev.target.value;
+    elApp.dataset.tema = corTema;
+    await api('/api/config', { method: 'PATCH', body: JSON.stringify({ corTema }) });
+  });
+
+  $('cfgModeloGemini')?.addEventListener('change', async (ev) => {
+    const modeloGemini = ev.target.value;
+    await api('/api/config', { method: 'PATCH', body: JSON.stringify({ modeloGemini }) });
+    mostrarToast(
+      modeloGemini === 'gemini-3.5-flash'
+        ? '🧠 Gemini Inteligência Máxima ativado!'
+        : '⚡ Modelo atualizado!',
+      'memoria'
+    );
   });
 
   $('cfgVozNatural').addEventListener('change', async (ev) => {
@@ -1840,9 +1882,59 @@
         } else {
           window.open(`https://www.google.com/search?q=${encodeURIComponent(alvo)}`, '_blank');
         }
+      } else if (tipo === 'tocar_youtube') {
+        if (nativa?.tocarYouTube) {
+          nativa.tocarYouTube(alvo);
+        } else {
+          window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(alvo)}`, '_blank');
+        }
+      } else if (tipo === 'navegar_maps') {
+        if (nativa?.navegarMaps) {
+          nativa.navegarMaps(alvo);
+        } else {
+          window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(alvo)}`, '_blank');
+        }
       } else if (tipo === 'definir_alarme') {
         if (nativa?.definirAlarme && typeof acao.hora === 'number' && typeof acao.minuto === 'number') {
           nativa.definirAlarme(acao.hora, acao.minuto, msg || alvo);
+        }
+      } else if (tipo === 'definir_timer') {
+        const seg = Number(acao.segundos) || 60;
+        if (nativa?.definirTimer) {
+          nativa.definirTimer(seg, msg || alvo);
+        } else {
+          mostrarToast(`⏱️ Timer de ${seg}s pedido (use no app .apk nativo).`, 'lembrete');
+        }
+      } else if (tipo === 'enviar_sms') {
+        if (nativa?.enviarSms) {
+          nativa.enviarSms(alvo, msg);
+        } else {
+          window.location.href = `sms:${alvo.replace(/[^\d+]/g, '')}?body=${encodeURIComponent(msg)}`;
+        }
+      } else if (tipo === 'lanterna') {
+        const ligar = /lig|ativ|on|abre|acend/i.test(alvo);
+        if (nativa?.controlarLanterna) {
+          nativa.controlarLanterna(ligar);
+          mostrarToast(ligar ? '🔦 Lanterna ligada' : '🔦 Lanterna desligada', 'memoria');
+        } else {
+          mostrarToast('🔦 Lanterna só funciona no app .apk nativo.', 'lembrete');
+        }
+      } else if (tipo === 'controle_sistema') {
+        if (alvo === 'clicar_texto' && nativa?.clicarTextoNaTela) {
+          const ok = nativa.clicarTextoNaTela(msg);
+          if (!ok) mostrarToast('Ative Acessibilidade em 🔔 Permissões para clicar na tela.', 'lembrete');
+        } else if (alvo === 'ler_tela' && nativa?.lerTextoTela) {
+          const conteudoTela = nativa.lerTextoTela();
+          if (conteudoTela) {
+            enviarInteracao({ texto: `Estou vendo isso na tela do celular agora:\n${conteudoTela}\nResponda ou ajude com base nisso.` });
+          } else {
+            mostrarToast('Ative Acessibilidade em 🔔 Permissões para ler a tela.', 'lembrete');
+          }
+        } else if (nativa?.acaoSistema) {
+          const ok = nativa.acaoSistema(alvo);
+          if (!ok) mostrarToast('Ative Acessibilidade em 🔔 Permissões no topo do app.', 'lembrete');
+        } else {
+          mostrarToast('Controle do sistema disponível no app .apk nativo.', 'lembrete');
         }
       }
     }

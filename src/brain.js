@@ -118,24 +118,39 @@ export const SCHEMA_ASSISTENTE = {
     },
     acoesCelular: {
       type: Type.ARRAY,
-      description: 'Ações para executar no celular Android do usuário quando ele pedir (abrir apps, WhatsApp, ligar, pesquisar no Google, alarme).',
+      description:
+        'Ações para executar no celular Android do usuário quando ele pedir (abrir apps, WhatsApp, ligar, YouTube, Maps, alarme, timer, SMS, lanterna, controle de tela/sistema).',
       items: {
         type: Type.OBJECT,
         properties: {
           tipo: {
             type: Type.STRING,
-            enum: ['abrir_app', 'abrir_whatsapp', 'ligar', 'pesquisar_google', 'definir_alarme'],
+            enum: [
+              'abrir_app',
+              'abrir_whatsapp',
+              'ligar',
+              'pesquisar_google',
+              'tocar_youtube',
+              'navegar_maps',
+              'definir_alarme',
+              'definir_timer',
+              'enviar_sms',
+              'lanterna',
+              'controle_sistema',
+            ],
           },
           alvo: {
             type: Type.STRING,
-            description: 'Nome do app (WhatsApp, YouTube, Maps, Uber, Gmail, Agenda, Camera, Spotify, Configuracoes), contato/número ou termo de busca.',
+            description:
+              'Nome do app/contato/número/destino/busca, "ligar"|"desligar" para lanterna, ou para controle_sistema: "voltar"|"home"|"recentes"|"notificacoes"|"rolar_baixo"|"rolar_cima"|"bloquear_tela"|"ler_tela"|"clicar_texto".',
           },
           mensagem: {
             type: Type.STRING,
-            description: 'Mensagem pré-preenchida para abrir_whatsapp ou título do alarme.',
+            description: 'Texto da mensagem (WhatsApp/SMS), título (alarme/timer) ou texto exato do botão em clicar_texto.',
           },
           hora: { type: Type.INTEGER },
           minuto: { type: Type.INTEGER },
+          segundos: { type: Type.INTEGER, description: 'Duração total em segundos para definir_timer.' },
         },
         required: ['tipo', 'alvo'],
       },
@@ -327,9 +342,9 @@ function montarBlocoContexto(repo, agora = new Date(), googleCtx = null) {
   };
 }
 
-async function chamarGeminiComReserva({ cliente, contents, systemInstruction, schema }) {
+async function chamarGeminiComReserva({ cliente, contents, systemInstruction, schema, modeloPreferido = '' }) {
   const ai = cliente || obterClientePadrao();
-  const modelos = [MODELO_GEMINI, ...MODELOS_RESERVA_GEMINI].filter(
+  const modelos = [modeloPreferido, MODELO_GEMINI, ...MODELOS_RESERVA_GEMINI].filter(
     (m, i, arr) => m && arr.indexOf(m) === i
   );
 
@@ -460,16 +475,23 @@ export async function conversarComAssistente({
   const googleCtx = googleConectado ? await googleCliente.obterContextoRapido().catch(() => null) : null;
   const contexto = montarBlocoContexto(repo, agora, googleCtx);
 
+  const estiloPersonalidade = {
+    amigavel: '1. Fale como um parceiro próximo, calmo, prestativo e natural em português do Brasil.',
+    profissional: '1. Fale de forma objetiva, educada, executiva e direta ao ponto em português do Brasil.',
+    divertido: '1. Fale com bom humor, energia leve e jeito descontraído de amigo próximo em português do Brasil, sem enrolação.',
+    carinhoso: '1. Fale de modo muito atencioso, acolhedor, gentil e cuidadoso com o bem-estar do Moisés em português do Brasil.',
+  }[repo.config.personalidade] || '1. Fale como um parceiro próximo, calmo, prestativo e natural em português do Brasil.';
+
   const systemInstruction = [
     `Você é ${repo.config.nomeAssistente}, o assistente pessoal completo do Moisés no celular Android.`,
-    'Seu papel é ajudar no dia a dia, lembrar de compromissos, alarmes, tarefas, abrir apps, pesquisar informações e gerenciar sua Agenda, Gmail, Drive e mensagens.',
+    'Seu papel é ajudar no dia a dia, lembrar de compromissos, alarmes, tarefas, controlar o celular e gerenciar sua Agenda, Gmail, Drive e mensagens.',
     'REGRAS IMPORTANTES:',
-    '1. Fale como um parceiro próximo, calmo, prestativo e natural em português do Brasil.',
+    estiloPersonalidade,
     '2. Sua resposta no campo "fala" será LIDA EM VOZ ALTA no celular. Portanto: seja objetivo (1 a 4 frases curtas), sem markdown, sem asteriscos, sem emojis soltos e sem listas numeradas robóticas.',
     `3. AGENDAMENTO PRECISO: Quando o Moisés pedir lembrete, alarme ou compromisso (ou responder apenas um horário/detalhe a uma pergunta sua da conversa recente, como "15:28" ou "daqui a 10 minutos"), SEMPRE crie o item em "novosLembretes" calculando "dataHoraISO" com precisão a partir de ${contexto.tempo.isoLocal} (fuso ${contexto.tempo.fuso}). Se ele quiser remarcar algo existente, use "editarLembretes".`,
     '4. MEMÓRIA E CORREÇÕES: Quando ele contar onde guardou algo, um hábito ou preferência (nunca senhas/CPF/cartão), salve em "novasMemorias". Se ele corrigir um dado já salvo em MEMÓRIAS PESSOAIS SALVAS, use "atualizarMemorias" com o ID exato em vez de duplicar.',
     '5. CONCLUSÃO: Quando ele disser que já fez algo listado em LEMBRETES PENDENTES, coloque o ID exato em "concluirLembretesIds".',
-    '6. CONTROLAR O CELULAR ("acoesCelular"): Quando ele pedir para abrir um aplicativo (WhatsApp, YouTube, Maps, Uber, Gmail, Agenda, Spotify, Câmera, Configurações, etc.), abrir conversa com alguém no WhatsApp, fazer ligação, pesquisar no Google ou programar um alarme do relógio, preencha "acoesCelular".',
+    '6. CONTROLAR TUDO NO CELULAR ("acoesCelular"): Quando pedir para abrir app ("abrir_app"), mandar WhatsApp ("abrir_whatsapp"), ligar ("ligar"), buscar no Google ("pesquisar_google"), tocar música/vídeo no YouTube ("tocar_youtube"), traçar rota no GPS/Maps ("navegar_maps"), criar alarme ("definir_alarme"), timer/contagem regressiva ("definir_timer" com "segundos"), enviar SMS ("enviar_sms"), ligar/desligar lanterna ("lanterna" com alvo "ligar"/"desligar"), ou controlar a tela/sistema ("controle_sistema" com alvo "voltar", "home", "recentes", "notificacoes", "rolar_baixo", "rolar_cima", "bloquear_tela", "ler_tela" ou "clicar_texto" com "mensagem"), preencha "acoesCelular".',
     googleConectado
       ? '7. CONTA GOOGLE CONECTADA (Agenda, Gmail, Drive): Você TEM acesso real! Pode ler eventos/e-mails/arquivos acima, criar eventos em "acoesGoogle.criarEventoAgenda", enviar e-mail em "acoesGoogle.enviarEmail", ou preencher "buscarEmailQuery" / "buscarDriveQuery" para consultar algo específico.'
       : '7. CONTA GOOGLE NÃO CONECTADA: Se ele pedir para ler e-mails do Gmail, Google Agenda ou Google Drive e não houver dados acima, explique brevemente que basta conectar a conta Google na aba Ajustes (e para buscas gerais na internet, use "acoesGoogle.pesquisarWebQuery").',
@@ -505,11 +527,13 @@ export async function conversarComAssistente({
     parts.push({ text: 'Olhe esta imagem que o Moisés mostrou pela câmera e diga o que vê ou como pode ajudar.' });
   }
 
+  const modeloPreferido = repo.config.modeloGemini || MODELO_GEMINI;
   let { dados, modelo } = await chamarGeminiComReserva({
     cliente: clienteGemini,
     contents: [{ role: 'user', parts }],
     systemInstruction,
     schema: SCHEMA_ASSISTENTE,
+    modeloPreferido,
   });
 
   // Executa consultas extras (Gmail, Drive ou Web) se solicitadas para responder com dados reais
@@ -557,6 +581,7 @@ export async function conversarComAssistente({
       ],
       systemInstruction,
       schema: SCHEMA_ASSISTENTE,
+      modeloPreferido,
     });
     dados = segundaChamada.dados;
     modelo = segundaChamada.modelo;

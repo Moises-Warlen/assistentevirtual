@@ -14,7 +14,11 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Paletas dinâmicas conforme estado/expressão */
+/* Paletas personalizáveis + dinâmicas conforme estado/expressão */
+.app-shell[data-tema="roxo"]    { --face-primary: #a855f7; --face-secondary: #ec4899; }
+.app-shell[data-tema="verde"]   { --face-primary: #10b981; --face-secondary: #34d399; }
+.app-shell[data-tema="dourado"] { --face-primary: #f59e0b; --face-secondary: #fbbf24; }
+.app-shell[data-tema="rosa"]    { --face-primary: #ec4899; --face-secondary: #f472b6; }
 .app-shell[data-estado="listening"] { --face-primary: #34d399; --face-secondary: #2dd4bf; }
 .app-shell[data-estado="thinking"]  { --face-primary: #a78bfa; --face-secondary: #38bdf8; }
 .app-shell[data-estado="speaking"]  { --face-primary: #38bdf8; --face-secondary: #60a5fa; }

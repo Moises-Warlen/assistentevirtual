@@ -322,11 +322,35 @@
         <!-- Aba Ajustes & Android -->
         <div id="tab-ajustes" class="tab-panel">
           <div class="setting-card">
-            <label for="cfgNome">Nome do Assistente</label>
+            <label for="cfgNome">Nome do Assistente (também usado para chamar por voz)</label>
             <div class="quick-form-row">
               <input id="cfgNome" type="text" placeholder="Aura" />
               <button id="btnSalvarNome" class="primary-sm-btn" type="button">Salvar</button>
             </div>
+
+            <label for="cfgPersonalidade" style="margin-top:10px;">Personalidade</label>
+            <select id="cfgPersonalidade">
+              <option value="amigavel">Amigável e próximo (Padrão)</option>
+              <option value="profissional">Profissional e direto</option>
+              <option value="divertido">Divertido e bem-humorado</option>
+              <option value="carinhoso">Carinhoso e atencioso</option>
+            </select>
+
+            <label for="cfgCorTema" style="margin-top:10px;">Cor da Carinha</label>
+            <select id="cfgCorTema">
+              <option value="azul">Azul Neon (Padrão)</option>
+              <option value="roxo">Roxo Cyber</option>
+              <option value="verde">Verde Esmeralda</option>
+              <option value="dourado">Dourado Âmbar</option>
+              <option value="rosa">Rosa Neon</option>
+            </select>
+
+            <label for="cfgModeloGemini" style="margin-top:10px;">Inteligência do Gemini</label>
+            <select id="cfgModeloGemini">
+              <option value="gemini-3.5-flash-lite">⚡ Modo Rápido (~1s — Ideal no dia a dia)</option>
+              <option value="gemini-3.1-flash-lite">⚖️ Modo Equilibrado</option>
+              <option value="gemini-3.5-flash">🧠 Modo Inteligência Máxima (mais profundo)</option>
+            </select>
           </div>
 
           <div class="setting-card">

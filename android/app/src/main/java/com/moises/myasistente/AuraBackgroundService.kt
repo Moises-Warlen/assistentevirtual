@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 class AuraBackgroundService : Service() {
     companion object {
         const val ACTION_TOGGLE_WAKE = "com.moises.myasistente.TOGGLE_WAKE"
+        const val ACTION_UPDATE_NAME = "com.moises.myasistente.UPDATE_NAME"
         const val EXTRA_COMANDO_VOZ = "extra_comando_voz"
     }
 
@@ -39,6 +40,7 @@ class AuraBackgroundService : Service() {
     private var speechRecognizer: SpeechRecognizer? = null
     private var escutandoWakeWord = false
     private var ultimoWakeMs = 0L
+    private var partialWakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -51,7 +53,9 @@ class AuraBackgroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TOGGLE_WAKE) {
+        if (intent?.action == ACTION_TOGGLE_WAKE || intent?.action == ACTION_UPDATE_NAME) {
+            atualizarEstadoWakeWord()
+        } else if (!escutandoWakeWord && ConfigHelper.isWakeWordAtivo(this)) {
             atualizarEstadoWakeWord()
         }
         return START_STICKY
@@ -85,11 +89,12 @@ class AuraBackgroundService : Service() {
         )
 
         val wake = ConfigHelper.isWakeWordAtivo(this)
+        val nome = ConfigHelper.obterNomeAssistente(this)
         val notif = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Aura ativa em segundo plano")
+            .setContentTitle("$nome ativo em segundo plano")
             .setContentText(
-                if (wake) "Ouvindo 'Aura', alarmes, SMS e WhatsApp"
+                if (wake) "Ouvindo '$nome' mesmo com tela apagada • SMS e WhatsApp"
                 else "Monitorando alarmes, SMS e WhatsApp"
             )
             .setOngoing(true)
@@ -108,8 +113,31 @@ class AuraBackgroundService : Service() {
         }
     }
 
+    private fun garantirPartialWakeLock() {
+        try {
+            if (partialWakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            partialWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Aura:Escuta24h").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun liberarPartialWakeLock() {
+        try {
+            if (partialWakeLock?.isHeld == true) {
+                partialWakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+        partialWakeLock = null
+    }
+
     private fun pararWakeWord() {
         escutandoWakeWord = false
+        liberarPartialWakeLock()
         mainHandler.post {
             try {
                 speechRecognizer?.destroy()
@@ -122,6 +150,7 @@ class AuraBackgroundService : Service() {
     private fun iniciarWakeWordLoop() {
         val permAudio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!permAudio) return
+        garantirPartialWakeLock()
         if (escutandoWakeWord) return
         escutandoWakeWord = true
         mainHandler.post { iniciarReconhecimentoSilencioso() }
@@ -194,7 +223,7 @@ class AuraBackgroundService : Service() {
     private fun verificarTrechoWake(textoRaw: String, apenasParcial: Boolean): Boolean {
         if (textoRaw.isBlank()) return false
         val agora = System.currentTimeMillis()
-        if (agora - ultimoWakeMs < 4000L) return false
+        if (agora - ultimoWakeMs < 3500L) return false
 
         val norm = Normalizer.normalize(textoRaw, Normalizer.Form.NFD)
             .replace(Regex("[\\u0300-\\u036f]"), "")
@@ -202,7 +231,19 @@ class AuraBackgroundService : Service() {
             .replace(Regex("\\s+"), " ")
             .trim()
 
-        val re = Regex("(?:^|\\b)(?:aura|(?:oi|ei|ola|fala|hey)\\s+(?:aura|laura|ora))\\b[,:;!?\\s]*(.*)$")
+        val nomeCustom = Normalizer.normalize(ConfigHelper.obterNomeAssistente(this), Normalizer.Form.NFD)
+            .replace(Regex("[\\u0300-\\u036f]"), "")
+            .lowercase()
+            .trim()
+            .ifBlank { "aura" }
+
+        val escaped = Regex.escape(nomeCustom)
+        val padraoNome = if (nomeCustom == "aura") {
+            "(?:aura|(?:oi|ei|ola|fala|hey|ok)\\s+(?:aura|laura|ora))"
+        } else {
+            "(?:(?:oi|ei|ola|fala|hey|ok)\\s+)?(?:$escaped|aura)"
+        }
+        val re = Regex("(?:^|\\b)$padraoNome\\b[,:;!?\\s]*(.*)$")
         val match = re.find(norm) ?: return false
         val comando = match.groupValues[1].trim()
 
@@ -224,7 +265,7 @@ class AuraBackgroundService : Service() {
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
                 "Aura:WakeWord"
             )
-            wl.acquire(5000L)
+            wl.acquire(6000L)
         } catch (_: Exception) {
         }
 
@@ -232,7 +273,42 @@ class AuraBackgroundService : Service() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_COMANDO_VOZ, comando)
         }
-        startActivity(openIntent)
+
+        // Em Android 10+, FullScreenIntent garante abertura por cima da tela apagada/bloqueada
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val chId = "aura_despertar_voz"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(chId, "Despertar por Voz", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val fullPi = PendingIntent.getActivity(
+                this,
+                1002,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val nome = ConfigHelper.obterNomeAssistente(this)
+            val notif = NotificationCompat.Builder(this, chId)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("$nome ouvindo...")
+                .setContentText(comando.ifBlank { "Pode falar" })
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setTimeoutAfter(4000L)
+                .setFullScreenIntent(fullPi, true)
+                .build()
+            nm.notify(1002, notif)
+        } catch (_: Exception) {
+        }
+
+        try {
+            startActivity(openIntent)
+        } catch (_: Exception) {
+        }
     }
 
     private fun sincronizarAlarmes() {

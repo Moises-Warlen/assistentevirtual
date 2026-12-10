@@ -8,6 +8,7 @@ object ConfigHelper {
     private const val KEY_URL = "server_url"
     private const val KEY_TOKEN = "server_token"
     private const val KEY_WAKE_WORD = "wake_word_24h"
+    private const val KEY_NOME_ASSISTENTE = "nome_assistente"
     private const val DEFAULT_URL = "http://192.168.0.11:3456"
 
     fun salvarUrlCompleta(context: Context, rawUrl: String) {
@@ -53,6 +54,19 @@ object ConfigHelper {
 
     fun isWakeWordAtivo(context: Context): Boolean {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_WAKE_WORD, false)
+            .getBoolean(KEY_WAKE_WORD, true)
+    }
+
+    fun salvarNomeAssistente(context: Context, nome: String) {
+        val limpo = nome.trim()
+        if (limpo.isBlank()) return
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_NOME_ASSISTENTE, limpo.take(32))
+            .apply()
+    }
+
+    fun obterNomeAssistente(context: Context): String {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_NOME_ASSISTENTE, "Aura")?.ifBlank { "Aura" } ?: "Aura"
     }
 }

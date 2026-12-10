@@ -3,9 +3,12 @@ package com.moises.myasistente
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.app.SearchManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -127,7 +130,7 @@ class MainActivity : AppCompatActivity() {
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                 putExtra(AlarmClock.EXTRA_HOUR, hora)
                 putExtra(AlarmClock.EXTRA_MINUTES, minuto)
-                putExtra(AlarmClock.EXTRA_MESSAGE, titulo.ifBlank { "Aura" })
+                putExtra(AlarmClock.EXTRA_MESSAGE, titulo.ifBlank { ConfigHelper.obterNomeAssistente(this@MainActivity) })
                 putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -140,10 +143,131 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun definirTimer(segundos: Int, titulo: String): Boolean {
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, segundos.coerceAtLeast(1))
+                putExtra(AlarmClock.EXTRA_MESSAGE, titulo.ifBlank { "Timer" })
+                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun tocarYouTube(query: String): Boolean {
+            val limpa = query.trim()
+            if (limpa.isBlank()) return false
+            val appIntent = Intent(Intent.ACTION_SEARCH).apply {
+                `package` = "com.google.android.youtube"
+                putExtra("query", limpa)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(appIntent)
+                true
+            } catch (_: Exception) {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(limpa)}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                )
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun navegarMaps(destino: String): Boolean {
+            val limpa = destino.trim()
+            if (limpa.isBlank()) return false
+            val gmmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(limpa)}")).apply {
+                `package` = "com.google.android.apps.maps"
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(gmmIntent)
+                true
+            } catch (_: Exception) {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(limpa)}")
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                )
+                true
+            }
+        }
+
+        @JavascriptInterface
+        fun enviarSms(numero: String, mensagem: String): Boolean {
+            val limpo = numero.replace(Regex("[^\\d+]"), "")
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$limpo")).apply {
+                putExtra("sms_body", mensagem)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun controlarLanterna(ligar: Boolean): Boolean {
+            return try {
+                val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                val camId = cm.cameraIdList.firstOrNull() ?: return false
+                cm.setTorchMode(camId, ligar)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun acaoSistema(acao: String): Boolean {
+            val svc = AuraAccessibilityService.instance ?: return false
+            return svc.executarAcao(acao)
+        }
+
+        @JavascriptInterface
+        fun clicarTextoNaTela(texto: String): Boolean {
+            val svc = AuraAccessibilityService.instance ?: return false
+            return svc.clicarPorTexto(texto)
+        }
+
+        @JavascriptInterface
+        fun lerTextoTela(): String {
+            return AuraAccessibilityService.instance?.lerTextoDaTela() ?: ""
+        }
+
+        @JavascriptInterface
+        fun definirNomeAssistente(nome: String) {
+            val atual = ConfigHelper.obterNomeAssistente(this@MainActivity)
+            val novo = nome.trim()
+            if (novo.isBlank() || novo == atual) return
+            ConfigHelper.salvarNomeAssistente(this@MainActivity, novo)
+            runOnUiThread {
+                val intent = Intent(this@MainActivity, AuraBackgroundService::class.java).apply {
+                    action = AuraBackgroundService.ACTION_UPDATE_NAME
+                }
+                ContextCompat.startForegroundService(this@MainActivity, intent)
+            }
+        }
+
+        @JavascriptInterface
         fun obterStatus(): String {
             return JSONObject().apply {
                 put("nativo", true)
                 put("wakeWordAtivo", ConfigHelper.isWakeWordAtivo(this@MainActivity))
+                put("acessibilidadeAtiva", AuraAccessibilityService.instance != null)
+                put("nomeAssistente", ConfigHelper.obterNomeAssistente(this@MainActivity))
             }.toString()
         }
 
@@ -158,6 +282,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -241,6 +369,13 @@ class MainActivity : AppCompatActivity() {
         if (intent?.hasExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ) == true) {
             val cmd = intent.getStringExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ) ?: ""
             intent.removeExtra(AuraBackgroundService.EXTRA_COMANDO_VOZ)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                    km.requestDismissKeyguard(this, null)
+                } catch (_: Exception) {
+                }
+            }
             entregarComandoAoWebView(cmd)
         }
     }
@@ -294,6 +429,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 201) {
+            iniciarServicoSegundoPlano()
+        }
+    }
+
     private fun iniciarServicoSegundoPlano() {
         val intent = Intent(this, AuraBackgroundService::class.java)
         ContextCompat.startForegroundService(this, intent)
@@ -320,10 +462,12 @@ class MainActivity : AppCompatActivity() {
         val opcoes = arrayOf(
             "1. Ler notificações (WhatsApp / Bancos / Gmail)",
             "2. Permitir alarmes exatos",
-            "3. Ignorar otimização de bateria (rodar 24h)"
+            "3. Ignorar otimização de bateria (rodar 24h)",
+            "4. Aparecer sobre outros apps (abrir com tela apagada)",
+            "5. Acessibilidade (clicar na tela, voltar, rolar, ler apps)"
         )
         AlertDialog.Builder(this)
-            .setTitle("Permissões em segundo plano")
+            .setTitle("Permissões para controle total")
             .setItems(opcoes) { _, which ->
                 when (which) {
                     0 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -343,6 +487,19 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             Toast.makeText(this, "Bateria já configurada sem restrições!", Toast.LENGTH_SHORT).show()
                         }
+                    }
+                    3 -> {
+                        if (!Settings.canDrawOverlays(this)) {
+                            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                                data = Uri.parse("package:$packageName")
+                            })
+                        } else {
+                            Toast.makeText(this, "Permissão de sobreposição já ativada!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    4 -> {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        Toast.makeText(this, "Ative 'Aura - Controle Total do Celular'", Toast.LENGTH_LONG).show()
                     }
                 }
             }

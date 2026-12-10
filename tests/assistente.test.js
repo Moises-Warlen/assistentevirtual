@@ -605,3 +605,62 @@ test('aprendizado continuo do usuario, remocao via API e backup/restauracao', as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('personalizacao completa: troca nome, personalidade, corTema e modeloGemini', async () => {
+  const dir = criarDirTemp();
+  const repo = new RepositorioAssistente(dir);
+  const mockAi = criarMockGemini({
+    fala: 'Às suas ordens, Moisés.',
+    expressao: 'focado',
+    acoesCelular: [{ tipo: 'lanterna', alvo: 'ligar' }],
+  });
+
+  const { server, fechar } = criarServidorAssistente({
+    repo,
+    pastaWeb: path.resolve('public'),
+    clienteGemini: mockAi,
+    token: '',
+    intervaloSchedulerMs: 0,
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const cfgResp = await (
+      await fetch(`${baseUrl}/api/config`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nomeAssistente: 'Jarvis',
+          personalidade: 'profissional',
+          corTema: 'roxo',
+          modeloGemini: 'gemini-3.5-flash',
+        }),
+      })
+    ).json();
+
+    assert.equal(cfgResp.config.nomeAssistente, 'Jarvis');
+    assert.equal(cfgResp.config.personalidade, 'profissional');
+    assert.equal(cfgResp.config.corTema, 'roxo');
+    assert.equal(cfgResp.config.modeloGemini, 'gemini-3.5-flash');
+
+    const convResp = await (
+      await fetch(`${baseUrl}/api/conversar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto: 'Liga a lanterna' }),
+      })
+    ).json();
+
+    assert.equal(convResp.resposta.modelo, 'gemini-3.5-flash');
+    assert.equal(convResp.resposta.acoes.acoesCelular[0].tipo, 'lanterna');
+    const chamadaConv = mockAi.chamadas.find((c) => c.config?.systemInstruction?.includes('Você é Jarvis'));
+    assert.ok(chamadaConv);
+    assert.match(chamadaConv.config.systemInstruction, /executiv[oa]/i);
+  } finally {
+    await fechar();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
