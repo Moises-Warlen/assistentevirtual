@@ -2,5 +2,8 @@ node_modules/
 .env
 dados_assistente/
 sobre_mim.txt
+apk/
+*.keystore
+*.jks
 *.tmp
 *.bak
